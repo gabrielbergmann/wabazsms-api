@@ -1,0 +1,13 @@
+// Cabeçalho do schema multi-arquivo (ADR-001.17 da spec 001).
+// Cada módulo tem o seu arquivo nesta pasta: <modulo>.prisma.
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../../src/compartilhado/infraestrutura/prisma/gerado"
+  moduleFormat    = "cjs"
+  previewFeatures = ["typedSql"]
+}
+
+datasource db {
+  provider = "postgresql"
+}

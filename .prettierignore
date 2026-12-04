@@ -1,0 +1,11 @@
+dist
+coverage
+node_modules
+pnpm-lock.yaml
+src/**/gerado
+prisma/migrations
+openapi.json
+.spec
+.agents
+.claude
+*.md

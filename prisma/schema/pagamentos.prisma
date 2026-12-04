@@ -1,0 +1,50 @@
+// Módulo pagamentos (spec 004): recargas Pix pelo Mercado Pago (ou Pix simulado no local).
+// À mão na migração `carteira_pix`: CHECK do valor e o índice parcial das pendentes.
+
+/// Recarga da carteira (RF-CAR-02 a RF-CAR-05). `referencia_gateway` é o id da order; o
+/// crédito no livro-caixa usa a referência `RECARGA` com o id desta linha.
+model Recarga {
+  id                 String        @id @db.Uuid
+  organizacaoId      String        @map("organizacao_id") @db.Uuid
+  usuarioId          String        @map("usuario_id") @db.Uuid
+  valorCentavos      BigInt        @map("valor_centavos")
+  status             StatusRecarga
+  adaptador          AdaptadorPix
+  referenciaGateway  String?       @map("referencia_gateway")
+  pagamentoGatewayId String?       @map("pagamento_gateway_id")
+  copiaECola         String?       @map("copia_e_cola")
+  qrCodeBase64       String?       @map("qr_code_base64")
+  linkPagamento      String?       @map("link_pagamento")
+  expiraEm           DateTime?     @map("expira_em") @db.Timestamptz(3)
+  confirmadaEm       DateTime?     @map("confirmada_em") @db.Timestamptz(3)
+  valorPagoCentavos  BigInt?       @map("valor_pago_centavos")
+  situacaoGateway    String?       @map("situacao_gateway")
+  motivoAnalise      String?       @map("motivo_analise")
+  criadoEm           DateTime      @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm       DateTime      @map("atualizado_em") @db.Timestamptz(3)
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id])
+  usuario     Usuario     @relation(fields: [usuarioId], references: [id])
+
+  @@unique([adaptador, referenciaGateway], map: "recargas_adaptador_referencia_uq")
+  @@index([organizacaoId, criadoEm(sort: Desc)], map: "recargas_organizacao_criado_idx")
+  @@index([usuarioId], map: "recargas_usuario_idx")
+  @@map("recargas")
+}
+
+enum StatusRecarga {
+  PENDENTE
+  CONFIRMADA
+  EXPIRADA
+  FALHOU
+  EM_ANALISE
+
+  @@map("status_recarga")
+}
+
+enum AdaptadorPix {
+  MERCADO_PAGO
+  SIMULADO
+
+  @@map("adaptador_pix")
+}

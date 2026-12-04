@@ -1,0 +1,77 @@
+import {
+  type CallHandler,
+  type ExecutionContext,
+  Inject,
+  Injectable,
+  type NestInterceptor,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
+import type { Request, Response } from 'express';
+import { from, type Observable, switchMap } from 'rxjs';
+import {
+  LIMITADOR_REQUISICOES,
+  type LimitadorRequisicoes,
+} from '../../aplicacao/limitador-requisicoes.porta';
+import { ErroDominio } from '../../dominio/erro-dominio';
+import type { Ambiente } from '../../infraestrutura/config/ambiente.esquema';
+import { type ContextoRequisicao, obterContextoRequisicao } from '../contexto-requisicao';
+import { METADADO_LIMITE, type PoliticaLimite } from './limitar-requisicoes.decorator';
+
+const JANELA_SEGUNDOS = 60;
+
+function identificador(politica: PoliticaLimite, contexto: ContextoRequisicao): string {
+  if (politica === 'financeiro' && contexto.organizacaoId !== undefined) {
+    return contexto.organizacaoId;
+  }
+  if (politica === 'apiPublica' && contexto.chaveApiId !== undefined) {
+    return contexto.chaveApiId;
+  }
+  return `ip:${contexto.ip}`;
+}
+
+/** Interceptor global de limite (ADR-001.9 da spec 001); roda depois dos guards. */
+@Injectable()
+export class InterceptorLimiteRequisicoes implements NestInterceptor {
+  private readonly limites: Record<PoliticaLimite, number>;
+
+  constructor(
+    private readonly reflector: Reflector,
+    @Inject(LIMITADOR_REQUISICOES) private readonly limitador: LimitadorRequisicoes,
+    config: ConfigService<Ambiente, true>,
+  ) {
+    this.limites = {
+      autenticacao: config.get('LIMITE_AUTENTICACAO_POR_MINUTO', { infer: true }),
+      financeiro: config.get('LIMITE_FINANCEIRO_POR_MINUTO', { infer: true }),
+      apiPublica: config.get('LIMITE_API_PUBLICA_POR_MINUTO', { infer: true }),
+    };
+  }
+
+  intercept(execucao: ExecutionContext, proximo: CallHandler): Observable<unknown> {
+    const politica = this.reflector.getAllAndOverride<PoliticaLimite | undefined>(METADADO_LIMITE, [
+      execucao.getHandler(),
+      execucao.getClass(),
+    ]);
+    if (politica === undefined) return proximo.handle();
+
+    const http = execucao.switchToHttp();
+    const contexto = obterContextoRequisicao(http.getRequest<Request>());
+    const res = http.getResponse<Response>();
+    const chave = `${politica}:${identificador(politica, contexto)}`;
+
+    return from(this.limitador.consumir(chave, this.limites[politica], JANELA_SEGUNDOS)).pipe(
+      switchMap((resultado) => {
+        if (!resultado.permitido) {
+          res.setHeader('Retry-After', String(resultado.reiniciaEmSegundos));
+          throw new ErroDominio({
+            codigo: 'LIMITE_REQUISICOES_EXCEDIDO',
+            tipo: 'LIMITE_EXCEDIDO',
+            mensagemUsuario: `Muitas tentativas em pouco tempo. Aguarde ${resultado.reiniciaEmSegundos} segundos e tente de novo.`,
+            contexto: { politica },
+          });
+        }
+        return proximo.handle();
+      }),
+    );
+  }
+}

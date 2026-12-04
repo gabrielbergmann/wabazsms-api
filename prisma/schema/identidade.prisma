@@ -1,0 +1,129 @@
+// Módulo identidade (spec 002): usuários, vínculo com o Google, 2FA e tokens de e-mail.
+
+model Usuario {
+  id                String            @id @db.Uuid
+  nome              String
+  /// Sempre em minúsculas (objeto de valor Email).
+  email             String
+  senhaHash         String?           @map("senha_hash")
+  documentoTipo     TipoDocumento?    @map("documento_tipo")
+  documentoNumero   String?           @map("documento_numero")
+  emailConfirmadoEm DateTime?         @map("email_confirmado_em") @db.Timestamptz(3)
+  status            StatusUsuario
+  perfilPlataforma  PerfilPlataforma? @map("perfil_plataforma")
+  ultimoLoginEm     DateTime?         @map("ultimo_login_em") @db.Timestamptz(3)
+  criadoEm          DateTime          @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm      DateTime          @map("atualizado_em") @db.Timestamptz(3)
+
+  identidadesExternas IdentidadeExterna[]
+  fatorDoisFatores    FatorDoisFatores?
+  codigosRecuperacao  CodigoRecuperacao[]
+  tokensVerificacao   TokenVerificacao[]
+  organizacoesCriadas Organizacao[]
+  membros             Membro[]
+  convitesEnviados    Convite[]           @relation("ConviteConvidadoPor")
+  convitesAceitos     Convite[]           @relation("ConviteAceitoPor")
+  notificacoes        Notificacao[]
+  termosAceites       TermosAceite[]
+  recargas            Recarga[]
+
+  @@unique([email], map: "usuarios_email_uq")
+  @@index([perfilPlataforma], map: "usuarios_perfil_plataforma_idx")
+  @@map("usuarios")
+}
+
+/// Vínculo com provedor externo (Google) pelo `sub`, nunca pelo e-mail.
+model IdentidadeExterna {
+  id             String             @id @db.Uuid
+  usuarioId      String             @map("usuario_id") @db.Uuid
+  provedor       ProvedorIdentidade
+  sujeito        String
+  emailNoVinculo String             @map("email_no_vinculo")
+  criadoEm       DateTime           @map("criado_em") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([provedor, sujeito], map: "identidades_externas_provedor_sujeito_uq")
+  @@unique([usuarioId, provedor], map: "identidades_externas_usuario_provedor_uq")
+  @@map("identidades_externas")
+}
+
+/// Segredo TOTP cifrado (AES-256-GCM). `ativado_em` nulo = configuração pendente.
+model FatorDoisFatores {
+  id               String    @id @db.Uuid
+  usuarioId        String    @map("usuario_id") @db.Uuid
+  segredoCifrado   String    @map("segredo_cifrado")
+  ativadoEm        DateTime? @map("ativado_em") @db.Timestamptz(3)
+  ultimoPassoUsado BigInt?   @map("ultimo_passo_usado")
+  atualizadoEm     DateTime  @map("atualizado_em") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId], map: "fatores_dois_fatores_usuario_uq")
+  @@map("fatores_dois_fatores")
+}
+
+/// Códigos de recuperação da 2FA, só em hash argon2id, de uso único.
+model CodigoRecuperacao {
+  id        String    @id @db.Uuid
+  usuarioId String    @map("usuario_id") @db.Uuid
+  hash      String
+  usadoEm   DateTime? @map("usado_em") @db.Timestamptz(3)
+  criadoEm  DateTime  @map("criado_em") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId, usadoEm], map: "codigos_recuperacao_usuario_usado_idx")
+  @@map("codigos_recuperacao")
+}
+
+/// Tokens de confirmação de e-mail e de redefinição de senha, só em SHA-256.
+model TokenVerificacao {
+  id        String               @id @db.Uuid
+  usuarioId String               @map("usuario_id") @db.Uuid
+  tipo      TipoTokenVerificacao
+  hash      String
+  expiraEm  DateTime             @map("expira_em") @db.Timestamptz(3)
+  usadoEm   DateTime?            @map("usado_em") @db.Timestamptz(3)
+  criadoEm  DateTime             @map("criado_em") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@unique([hash], map: "tokens_verificacao_hash_uq")
+  @@index([usuarioId, tipo], map: "tokens_verificacao_usuario_tipo_idx")
+  @@map("tokens_verificacao")
+}
+
+enum StatusUsuario {
+  ATIVO
+  BLOQUEADO
+
+  @@map("status_usuario")
+}
+
+enum PerfilPlataforma {
+  SUPER_ADMIN
+  SUPORTE
+
+  @@map("perfil_plataforma")
+}
+
+enum TipoDocumento {
+  CPF
+  CNPJ
+
+  @@map("tipo_documento")
+}
+
+enum ProvedorIdentidade {
+  GOOGLE
+
+  @@map("provedor_identidade")
+}
+
+enum TipoTokenVerificacao {
+  CONFIRMACAO_EMAIL
+  REDEFINICAO_SENHA
+
+  @@map("tipo_token_verificacao")
+}

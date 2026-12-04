@@ -1,0 +1,28 @@
+// Módulo notificacoes (spec 003): notificações no app. Os e-mails (spec 002) não têm tabela.
+
+/// Uma notificação por usuário destinatário (RF24). `organizacao_id` nulo = notificação da
+/// plataforma (ex.: saldo baixo de provedor para o Super Admin). Índice parcial
+/// `(usuario_id) WHERE lida_em IS NULL` acrescentado à mão na migração.
+model Notificacao {
+  id                String    @id @db.Uuid
+  usuarioId         String    @map("usuario_id") @db.Uuid
+  organizacaoId     String?   @map("organizacao_id") @db.Uuid
+  tipo              String
+  titulo            String
+  mensagem          String
+  link              String?
+  referenciaTipo    String    @map("referencia_tipo")
+  referenciaId      String    @map("referencia_id")
+  chaveDeduplicacao String    @map("chave_deduplicacao")
+  lidaEm            DateTime? @map("lida_em") @db.Timestamptz(3)
+  criadoEm          DateTime  @map("criado_em") @db.Timestamptz(3)
+
+  usuario     Usuario      @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  organizacao Organizacao? @relation(fields: [organizacaoId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, chaveDeduplicacao], map: "notificacoes_usuario_chave_uq")
+  @@index([usuarioId, organizacaoId, criadoEm(sort: Desc)], map: "notificacoes_usuario_organizacao_criado_idx")
+  @@index([organizacaoId], map: "notificacoes_organizacao_idx")
+  @@index([criadoEm], map: "notificacoes_criado_idx")
+  @@map("notificacoes")
+}

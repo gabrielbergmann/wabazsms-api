@@ -1,0 +1,27 @@
+// Módulo auditoria (RF-AUD-01). Tabela imutável: gatilho no banco recusa UPDATE e DELETE.
+
+model Auditoria {
+  id            String            @id @db.Uuid
+  ocorridoEm    DateTime          @map("ocorrido_em") @db.Timestamptz(3)
+  acao          String
+  atorTipo      TipoAtorAuditoria @map("ator_tipo")
+  atorId        String?           @map("ator_id") @db.Uuid
+  organizacaoId String?           @map("organizacao_id") @db.Uuid
+  recursoTipo   String            @map("recurso_tipo")
+  recursoId     String?           @map("recurso_id")
+  ip            String?
+  rastreio      String?
+  dados         Json              @default("{}")
+
+  @@index([organizacaoId, ocorridoEm], map: "auditoria_organizacao_ocorrido_idx")
+  @@index([recursoTipo, recursoId], map: "auditoria_recurso_idx")
+  @@map("auditoria")
+}
+
+enum TipoAtorAuditoria {
+  USUARIO
+  CHAVE_API
+  SISTEMA
+
+  @@map("tipo_ator_auditoria")
+}

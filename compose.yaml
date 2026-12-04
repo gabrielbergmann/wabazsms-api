@@ -1,0 +1,85 @@
+# Infraestrutura local do WabazSMS (só desenvolvimento). A API roda fora do compose (pnpm dev).
+# Portas fixadas no briefing do projeto; credenciais abaixo são só locais, não são segredos.
+# Imagens com tag fixa, conferidas no Docker Hub em 03/12/2026 (ADR-001.22 da spec 001).
+name: wabazsms
+
+services:
+  postgres:
+    image: postgres:18.6
+    environment:
+      POSTGRES_USER: wabazsms
+      POSTGRES_PASSWORD: wabazsms
+      POSTGRES_DB: wabazsms
+    ports:
+      - '54329:5432'
+    volumes:
+      # PostgreSQL 18+: o volume vai em /var/lib/postgresql (não mais em .../data).
+      - postgres-dados:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U wabazsms -d wabazsms']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:8.10.2
+    # AOF ligado e noeviction: exigências do BullMQ (guia de BullMQ e de Redis).
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '63799:6379'
+    volumes:
+      - redis-dados:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # S3 compatível local (DP-13; ADR-001.14 da spec 001): SeaweedFS em modo `mini` (master,
+  # volume, filer e gateway S3 num processo). As variáveis AWS_* criam a identidade admin do
+  # S3; o bucket nasce na subida e também é garantido por `pnpm seed:local`.
+  s3:
+    image: chrislusf/seaweedfs:4.50
+    environment:
+      AWS_ACCESS_KEY_ID: wabazsms-local
+      AWS_SECRET_ACCESS_KEY: wabazsms-local-segredo
+    command:
+      - mini
+      - -dir=/data
+      - -bucket=wabazsms-local
+      - -webdav=false
+      - -s3.port.iceberg=0
+      - -admin.user=admin
+      - -admin.password=wabazsms-local-segredo
+    ports:
+      - '9300:8333'
+      - '9301:12535'
+    volumes:
+      - s3-dados:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.31.4
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 'true'
+      MP_SMTP_AUTH_ALLOW_INSECURE: 'true'
+      MP_DATABASE: /data/mailpit.db
+    ports:
+      - '1125:1025'
+      - '8125:8025'
+    volumes:
+      - mailpit-dados:/data
+    restart: unless-stopped
+
+volumes:
+  postgres-dados:
+  redis-dados:
+  s3-dados:
+  mailpit-dados:

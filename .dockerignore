@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+.git
+.env
+.env.*
+.agents
+.claude
+.spec
+test
+**/*.spec.ts
+*.md
+openapi.json
+compose.yaml
+src/compartilhado/infraestrutura/prisma/gerado

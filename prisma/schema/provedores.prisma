@@ -1,0 +1,144 @@
+// Módulo provedores (spec 005): fornecedores de números, tentativas e cotação do dólar.
+
+/// Fornecedor de números configurado na plataforma (RF25 a RF27). Credencial e segredo
+/// cifrados (RNF-05); do token do webhook da OnlineSim só o hash.
+model Provedor {
+  id                    String                  @id @db.Uuid
+  codigo                CodigoProvedor
+  nome                  String
+  ativo                 Boolean                 @default(false)
+  prioridade            Int
+  credencialCifrada     String?                 @map("credencial_cifrada")
+  segredoWebhookCifrado String?                 @map("segredo_webhook_cifrado")
+  tokenWebhookHash      String?                 @map("token_webhook_hash")
+  configuracao          Json                    @default("{}")
+  moeda                 MoedaProvedor
+  retiradoAte           DateTime?               @map("retirado_ate") @db.Timestamptz(3)
+  motivoRetirada        MotivoRetiradaProvedor? @map("motivo_retirada")
+  falhasSeguidas        Int                     @default(0) @map("falhas_seguidas")
+  saldoCentavos         BigInt?                 @map("saldo_centavos")
+  saldoMoeda            MoedaProvedor?          @map("saldo_moeda")
+  saldoBrlCentavos      BigInt?                 @map("saldo_brl_centavos")
+  saldoLidoEm           DateTime?               @map("saldo_lido_em") @db.Timestamptz(3)
+  alertaSaldoEnviadoEm  DateTime?               @map("alerta_saldo_enviado_em") @db.Timestamptz(3)
+  criadoEm              DateTime                @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm          DateTime                @map("atualizado_em") @db.Timestamptz(3)
+
+  tentativas Tentativa[]
+
+  @@unique([codigo], map: "provedores_codigo_uq")
+  @@map("provedores")
+}
+
+/// Uma compra de número num fornecedor (ADR-001 da spec 005). `pedido_id` sem FK: a spec
+/// 006 cria `pedidos` e acrescenta a chave estrangeira.
+model Tentativa {
+  id                        String                       @id @db.Uuid
+  pedidoId                  String                       @map("pedido_id") @db.Uuid
+  organizacaoId             String                       @map("organizacao_id") @db.Uuid
+  provedorId                String                       @map("provedor_id") @db.Uuid
+  ordem                     Int
+  premium                   Boolean                      @default(false)
+  status                    StatusTentativa
+  motivoEncerramento        MotivoEncerramentoTentativa? @map("motivo_encerramento")
+  referenciaExterna         String?                      @map("referencia_externa")
+  numeroTelefone            String?                      @map("numero_telefone")
+  operadora                 String?
+  custoCentavos             BigInt?                      @map("custo_centavos")
+  custoMoeda                MoedaProvedor?               @map("custo_moeda")
+  cotacaoUsada              Decimal?                     @map("cotacao_usada") @db.Decimal(12, 6)
+  custoBrlCentavos          BigInt?                      @map("custo_brl_centavos")
+  custoAdicionalBrlCentavos BigInt                       @default(0) @map("custo_adicional_brl_centavos")
+  codigo                    String?
+  textoSms                  String?                      @map("texto_sms")
+  codigoRecebidoEm          DateTime?                    @map("codigo_recebido_em") @db.Timestamptz(3)
+  codigoAtualizadoEm        DateTime?                    @map("codigo_atualizado_em") @db.Timestamptz(3)
+  numeroObtidoEm            DateTime?                    @map("numero_obtido_em") @db.Timestamptz(3)
+  prazoMaximoProvedorEm     DateTime?                    @map("prazo_maximo_provedor_em") @db.Timestamptz(3)
+  cancelavelApos            DateTime?                    @map("cancelavel_apos") @db.Timestamptz(3)
+  novoSmsSolicitadoEm       DateTime?                    @map("novo_sms_solicitado_em") @db.Timestamptz(3)
+  motivoFalha               CategoriaErroProvedor?       @map("motivo_falha")
+  finalizadaEm              DateTime?                    @map("finalizada_em") @db.Timestamptz(3)
+  codigosApagadosEm         DateTime?                    @map("codigos_apagados_em") @db.Timestamptz(3)
+  criadoEm                  DateTime                     @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm              DateTime                     @map("atualizado_em") @db.Timestamptz(3)
+
+  provedor Provedor @relation(fields: [provedorId], references: [id])
+
+  @@unique([provedorId, referenciaExterna], map: "tentativas_provedor_referencia_uq")
+  @@index([pedidoId, ordem], map: "tentativas_pedido_ordem_idx")
+  @@index([provedorId, criadoEm], map: "tentativas_provedor_criado_idx")
+  @@index([status, atualizadoEm], map: "tentativas_status_atualizado_idx")
+  @@map("tentativas")
+}
+
+/// Cotação do dólar informada pelo Super Admin (DP-20). `registrada_por_usuario_id` sem FK
+/// até a spec 002 criar `usuarios`.
+model CotacaoDolar {
+  id                     String   @id @db.Uuid
+  valor                  Decimal  @db.Decimal(12, 6)
+  informadaEm            DateTime @map("informada_em") @db.Date
+  registradaPorUsuarioId String?  @map("registrada_por_usuario_id") @db.Uuid
+  criadoEm               DateTime @map("criado_em") @db.Timestamptz(3)
+
+  @@index([informadaEm(sort: Desc), criadoEm(sort: Desc)], map: "cotacoes_dolar_vigente_idx")
+  @@map("cotacoes_dolar")
+}
+
+enum CodigoProvedor {
+  SMS24H
+  SVN
+  CHIPSMS
+  ONLINESIM
+  SIMULADO
+
+  @@map("codigo_provedor")
+}
+
+enum MoedaProvedor {
+  BRL
+  USD
+
+  @@map("moeda_provedor")
+}
+
+enum MotivoRetiradaProvedor {
+  FALHAS
+  SEM_SALDO
+  CREDENCIAL_INVALIDA
+
+  @@map("motivo_retirada_provedor")
+}
+
+enum StatusTentativa {
+  COMPRANDO
+  AGUARDANDO_CODIGO
+  CODIGO_RECEBIDO
+  CANCELAMENTO_PENDENTE
+  CANCELADA
+  CONCLUIDA
+  FALHOU
+  INCERTA
+
+  @@map("status_tentativa")
+}
+
+enum MotivoEncerramentoTentativa {
+  CLIENTE
+  EXPIRACAO
+  TROCA
+  PROVEDOR
+
+  @@map("motivo_encerramento_tentativa")
+}
+
+enum CategoriaErroProvedor {
+  SEM_NUMERO
+  SEM_SALDO
+  CREDENCIAL_INVALIDA
+  LIMITE
+  INDISPONIVEL
+  RESPOSTA_DESCONHECIDA
+
+  @@map("categoria_erro_provedor")
+}

@@ -1,0 +1,28 @@
+// Tabelas da infraestrutura compartilhada.
+
+/// Idempotency-Key das rotas que movimentam dinheiro (RF-API-06, DP-22: 24 h).
+model ChaveIdempotencia {
+  id             String                  @id @db.Uuid
+  organizacaoId  String                  @map("organizacao_id") @db.Uuid
+  chave          String                  @db.Uuid
+  metodo         String
+  rota           String
+  hashRequisicao String                  @map("hash_requisicao")
+  estado         EstadoChaveIdempotencia
+  statusResposta Int?                    @map("status_resposta")
+  corpoResposta  Json?                   @map("corpo_resposta")
+  criadoEm       DateTime                @map("criado_em") @db.Timestamptz(3)
+  travadaAte     DateTime                @map("travada_ate") @db.Timestamptz(3)
+  expiraEm       DateTime                @map("expira_em") @db.Timestamptz(3)
+
+  @@unique([organizacaoId, chave], map: "chaves_idempotencia_organizacao_chave_uq")
+  @@index([expiraEm], map: "chaves_idempotencia_expira_idx")
+  @@map("chaves_idempotencia")
+}
+
+enum EstadoChaveIdempotencia {
+  EM_PROCESSAMENTO
+  CONCLUIDA
+
+  @@map("estado_chave_idempotencia")
+}

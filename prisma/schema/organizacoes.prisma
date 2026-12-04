@@ -1,0 +1,104 @@
+// Módulo organizacoes: núcleo da spec 002; convites da spec 003.
+
+model Organizacao {
+  id                 String            @id @db.Uuid
+  nome               String
+  documentoTipo      TipoDocumento     @map("documento_tipo")
+  documentoNumero    String            @map("documento_numero")
+  emailContato       String            @map("email_contato")
+  telefone           String?
+  status             StatusOrganizacao
+  criadaPorUsuarioId String            @map("criada_por_usuario_id") @db.Uuid
+  criadoEm           DateTime          @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm       DateTime          @map("atualizado_em") @db.Timestamptz(3)
+
+  criadaPor    Usuario        @relation(fields: [criadaPorUsuarioId], references: [id])
+  membros      Membro[]
+  convites     Convite[]
+  notificacoes Notificacao[]
+  carteira     Carteira?
+  termos       TermosAceite[]
+  recargas     Recarga[]
+
+  @@index([criadaPorUsuarioId], map: "organizacoes_criada_por_idx")
+  @@map("organizacoes")
+}
+
+model Membro {
+  id             String       @id @db.Uuid
+  organizacaoId  String       @map("organizacao_id") @db.Uuid
+  usuarioId      String       @map("usuario_id") @db.Uuid
+  perfil         PerfilMembro
+  status         StatusMembro
+  ultimoAcessoEm DateTime?    @map("ultimo_acesso_em") @db.Timestamptz(3)
+  criadoEm       DateTime     @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm   DateTime     @map("atualizado_em") @db.Timestamptz(3)
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id])
+  usuario     Usuario     @relation(fields: [usuarioId], references: [id])
+
+  @@unique([organizacaoId, usuarioId], map: "membros_organizacao_usuario_uq")
+  @@index([usuarioId, status], map: "membros_usuario_status_idx")
+  @@map("membros")
+}
+
+/// Convite por e-mail (spec 003, RF16 a RF23). Só o SHA-256 do token é guardado (RNF04).
+/// `EXPIRADO` não é status: é `PENDENTE` com `expira_em` vencido. Índice único parcial
+/// `(organizacao_id, email) WHERE status = 'PENDENTE'` acrescentado à mão na migração.
+model Convite {
+  id                    String        @id @db.Uuid
+  organizacaoId         String        @map("organizacao_id") @db.Uuid
+  email                 String
+  perfil                PerfilMembro
+  status                StatusConvite
+  tokenHash             String        @map("token_hash")
+  expiraEm              DateTime      @map("expira_em") @db.Timestamptz(3)
+  envios                Int
+  ultimoEnvioEm         DateTime      @map("ultimo_envio_em") @db.Timestamptz(3)
+  convidadoPorUsuarioId String        @map("convidado_por_usuario_id") @db.Uuid
+  aceitoPorUsuarioId    String?       @map("aceito_por_usuario_id") @db.Uuid
+  aceitoEm              DateTime?     @map("aceito_em") @db.Timestamptz(3)
+  canceladoEm           DateTime?     @map("cancelado_em") @db.Timestamptz(3)
+  criadoEm              DateTime      @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm          DateTime      @map("atualizado_em") @db.Timestamptz(3)
+
+  organizacao  Organizacao @relation(fields: [organizacaoId], references: [id])
+  convidadoPor Usuario     @relation("ConviteConvidadoPor", fields: [convidadoPorUsuarioId], references: [id])
+  aceitoPor    Usuario?    @relation("ConviteAceitoPor", fields: [aceitoPorUsuarioId], references: [id])
+
+  @@unique([tokenHash], map: "convites_token_hash_uq")
+  @@index([organizacaoId, status, criadoEm], map: "convites_organizacao_status_criado_idx")
+  @@index([convidadoPorUsuarioId], map: "convites_convidado_por_idx")
+  @@index([aceitoPorUsuarioId], map: "convites_aceito_por_idx")
+  @@map("convites")
+}
+
+enum StatusConvite {
+  PENDENTE
+  ACEITO
+  CANCELADO
+
+  @@map("status_convite")
+}
+
+enum StatusOrganizacao {
+  ATIVA
+  BLOQUEADA
+
+  @@map("status_organizacao")
+}
+
+enum PerfilMembro {
+  ADMIN
+  OPERADOR
+  FINANCEIRO
+
+  @@map("perfil_membro")
+}
+
+enum StatusMembro {
+  ATIVO
+  DESATIVADO
+
+  @@map("status_membro")
+}

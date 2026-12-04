@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+src/compartilhado/infraestrutura/prisma/gerado/
+test/integracao/.ambiente-integracao.json
+*.log
+.DS_Store

@@ -1,0 +1,84 @@
+// Módulo carteira (spec 004): carteira por organização, livro-caixa imutável e aceite dos Termos.
+// À mão na migração `carteira_pix`: CHECKs de valor e saldos e o gatilho `lancamentos_imutavel`.
+
+/// Uma por organização, criada na primeira operação (ADR-002 da spec 004). O saldo não é
+/// coluna: é o do último lançamento (ADR-001).
+model Carteira {
+  id            String   @id @db.Uuid
+  organizacaoId String   @map("organizacao_id") @db.Uuid
+  moeda         String   @default("BRL")
+  criadoEm      DateTime @map("criado_em") @db.Timestamptz(3)
+
+  organizacao Organizacao  @relation(fields: [organizacaoId], references: [id])
+  lancamentos Lancamento[]
+
+  @@unique([organizacaoId], map: "carteiras_organizacao_uq")
+  @@map("carteiras")
+}
+
+/// Livro-caixa (RF-CAR-01): `valor_centavos` sempre positivo; efeitos com sinal; saldos depois
+/// do lançamento acumulados por `sequencia`. Imutável: gatilho recusa UPDATE e DELETE.
+model Lancamento {
+  id                          String              @id @db.Uuid
+  carteiraId                  String              @map("carteira_id") @db.Uuid
+  organizacaoId               String              @map("organizacao_id") @db.Uuid
+  sequencia                   BigInt
+  tipo                        TipoLancamento
+  valorCentavos               BigInt              @map("valor_centavos")
+  efeitoDisponivelCentavos    BigInt              @map("efeito_disponivel_centavos")
+  efeitoReservadoCentavos     BigInt              @map("efeito_reservado_centavos")
+  saldoDisponivelAposCentavos BigInt              @map("saldo_disponivel_apos_centavos")
+  saldoReservadoAposCentavos  BigInt              @map("saldo_reservado_apos_centavos")
+  referenciaTipo              String              @map("referencia_tipo")
+  referenciaId                String              @map("referencia_id") @db.Uuid
+  descricao                   String
+  motivo                      String?
+  autorTipo                   TipoAutorLancamento @map("autor_tipo")
+  autorId                     String?             @map("autor_id") @db.Uuid
+  criadoEm                    DateTime            @map("criado_em") @db.Timestamptz(3)
+
+  carteira Carteira @relation(fields: [carteiraId], references: [id])
+
+  @@unique([carteiraId, sequencia], map: "lancamentos_carteira_sequencia_uq")
+  @@unique([tipo, referenciaTipo, referenciaId], map: "lancamentos_tipo_referencia_uq")
+  @@index([carteiraId, criadoEm(sort: Desc)], map: "lancamentos_carteira_criado_idx")
+  @@index([organizacaoId, tipo, criadoEm], map: "lancamentos_organizacao_tipo_criado_idx")
+  @@index([referenciaTipo, referenciaId], map: "lancamentos_referencia_idx")
+  @@map("lancamentos")
+}
+
+enum TipoLancamento {
+  CREDITO
+  RESERVA
+  CAPTURA
+  LIBERACAO
+  ESTORNO
+  AJUSTE
+
+  @@map("tipo_lancamento")
+}
+
+enum TipoAutorLancamento {
+  USUARIO
+  CHAVE_API
+  SISTEMA
+
+  @@map("tipo_autor_lancamento")
+}
+
+/// Aceite dos Termos de Uso da carteira por usuário e versão (RF17, ADR-007 da spec 004).
+model TermosAceite {
+  id            String   @id @db.Uuid
+  usuarioId     String   @map("usuario_id") @db.Uuid
+  organizacaoId String   @map("organizacao_id") @db.Uuid
+  versao        String
+  ip            String?
+  aceitoEm      DateTime @map("aceito_em") @db.Timestamptz(3)
+
+  usuario     Usuario     @relation(fields: [usuarioId], references: [id])
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id])
+
+  @@unique([usuarioId, versao], map: "termos_aceites_usuario_versao_uq")
+  @@index([organizacaoId], map: "termos_aceites_organizacao_idx")
+  @@map("termos_aceites")
+}

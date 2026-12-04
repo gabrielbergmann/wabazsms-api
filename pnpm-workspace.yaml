@@ -1,0 +1,16 @@
+# Repositório de pacote único (sem "packages"). Configurações do pnpm 12 ficam aqui.
+engineStrict: true
+
+# Scripts de instalação liberados pacote a pacote, depois de revisados (strictDepBuilds).
+allowBuilds:
+  # Necessários: motores do Prisma e binário nativo do SWC (Jest).
+  '@prisma/engines': true
+  prisma: true
+  '@swc/core': true
+  # Dispensáveis: telemetria, aceleradores nativos opcionais com alternativa em JS.
+  '@parcel/watcher': false
+  '@scarf/scarf': false
+  cpu-features: false
+  msgpackr-extract: false
+  protobufjs: false
+  ssh2: false
