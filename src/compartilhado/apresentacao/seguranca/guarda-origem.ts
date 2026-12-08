@@ -1,8 +1,10 @@
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { ErroDominio } from '../../dominio/erro-dominio';
 import type { Ambiente } from '../../infraestrutura/config/ambiente.esquema';
+import { METADADO_POLITICA_ACESSO, type PoliticaAcesso } from '../acesso/politica-acesso.decorator';
 
 /** Cookie de sessão do contrato API↔app (a sessão em si é da spec 002). */
 export const COOKIE_SESSAO = 'wabazsms_sessao';
@@ -16,18 +18,28 @@ function origemDe(url: string | undefined): string | null {
 
 /**
  * CSRF (RF23; ADR-001.10 da spec 001): com cookie de sessão, método que altera estado só passa
- * se `Origin` (ou a origem do `Referer`) for a `APP_URL`. Sem cookie, não interfere.
+ * se `Origin` (ou a origem do `Referer`) for a `APP_URL`. Sem cookie, não interfere. Rotas da
+ * API pública (`CHAVE_API`, spec 009) ignoram o cookie (RF12): não há sessão para forjar, e a
+ * guarda da chave responde `API_CHAVE_AUSENTE` a quem só manda o cookie.
  */
 @Injectable()
 export class GuardaOrigem implements CanActivate {
   private readonly origemPermitida: string;
 
-  constructor(config: ConfigService<Ambiente, true>) {
+  constructor(
+    config: ConfigService<Ambiente, true>,
+    private readonly reflector: Reflector,
+  ) {
     this.origemPermitida = new URL(config.get('APP_URL', { infer: true })).origin;
   }
 
   canActivate(execucao: ExecutionContext): boolean {
     if (execucao.getType() !== 'http') return true;
+    const politica = this.reflector.getAllAndOverride<PoliticaAcesso | undefined>(
+      METADADO_POLITICA_ACESSO,
+      [execucao.getHandler(), execucao.getClass()],
+    );
+    if (politica === 'CHAVE_API') return true;
     const req = execucao.switchToHttp().getRequest<Request>();
     if (!METODOS_QUE_ALTERAM.has(req.method)) return true;
 

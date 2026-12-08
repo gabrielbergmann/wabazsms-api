@@ -35,6 +35,7 @@ import {
   type VinculoAtivo,
 } from '../../src/modulos/organizacoes/aplicacao/portas/membro.repositorio';
 import {
+  type FiltroOrganizacoesPlataforma,
   ORGANIZACAO_REPOSITORIO,
   type OrganizacaoRepositorio,
 } from '../../src/modulos/organizacoes/aplicacao/portas/organizacao.repositorio';
@@ -75,12 +76,39 @@ export class OrganizacoesMemoria implements OrganizacaoRepositorio {
     const item = this.itens.get(id);
     return Promise.resolve(item === undefined ? null : Organizacao.reconstituir(item.paraProps()));
   }
+  async buscarPorIds(ids: readonly string[]): Promise<Organizacao[]> {
+    const encontradas = await Promise.all(ids.map((id) => this.buscarPorId(id)));
+    return encontradas.filter((organizacao) => organizacao !== null);
+  }
   bloquear(id: string): Promise<Organizacao | null> {
     this.bloqueios += 1;
     return this.buscarPorId(id);
   }
   salvar(organizacao: Organizacao): Promise<void> {
     return this.inserir(organizacao);
+  }
+  listarPlataforma(
+    filtro: FiltroOrganizacoesPlataforma,
+  ): Promise<{ itens: Organizacao[]; total: number }> {
+    const termo = filtro.busca?.trim().toLowerCase() ?? '';
+    const digitos = termo.replace(/\D/g, '');
+    const filtradas = [...this.itens.values()]
+      .map((organizacao) => organizacao.paraProps())
+      .filter(
+        (props) =>
+          termo === '' ||
+          props.nome.toLowerCase().includes(termo) ||
+          props.emailContato.includes(termo) ||
+          (digitos !== '' && props.documentoNumero === digitos),
+      )
+      .filter((props) => filtro.status === undefined || props.status === filtro.status)
+      .sort((a, b) => b.criadoEm.getTime() - a.criadoEm.getTime());
+    return Promise.resolve({
+      itens: paginar(filtradas, filtro.pagina, filtro.tamanho).map((props) =>
+        Organizacao.reconstituir(props),
+      ),
+      total: filtradas.length,
+    });
   }
 }
 
@@ -368,18 +396,28 @@ export async function criarKitOrganizacoes(
 /** Organização `ATIVA` gravada direto no repositório falso. */
 export async function semearOrganizacao(
   falsos: FalsosOrganizacoes,
-  dados: { id?: string; nome?: string; status?: 'ATIVA' | 'BLOQUEADA' } = {},
+  dados: {
+    id?: string;
+    nome?: string;
+    status?: 'ATIVA' | 'BLOQUEADA';
+    documentoNumero?: string;
+    emailContato?: string;
+    criadoEm?: Date;
+  } = {},
 ): Promise<Organizacao> {
+  const bloqueada = dados.status === 'BLOQUEADA';
   const organizacao = Organizacao.reconstituir({
     id: dados.id ?? falsos.geradorId.gerar(),
     nome: dados.nome ?? 'Loja Exemplo',
     documentoTipo: 'CNPJ',
-    documentoNumero: '11444777000161',
-    emailContato: 'contato@exemplo.com.br',
+    documentoNumero: dados.documentoNumero ?? '11444777000161',
+    emailContato: dados.emailContato ?? 'contato@exemplo.com.br',
     telefone: null,
     status: dados.status ?? 'ATIVA',
+    bloqueadaEm: bloqueada ? AGORA_INICIAL : null,
+    bloqueioMotivo: bloqueada ? 'Bloqueio de teste' : null,
     criadaPorUsuarioId: 'u-criador',
-    criadoEm: AGORA_INICIAL,
+    criadoEm: dados.criadoEm ?? AGORA_INICIAL,
     atualizadoEm: AGORA_INICIAL,
   });
   await falsos.organizacoes.inserir(organizacao);

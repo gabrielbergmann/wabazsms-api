@@ -30,6 +30,24 @@ const erroDaRecusa = (recusa: RecusaPermissao, permissao: Permissao) =>
     : OrganizacoesErros.segundoFatorObrigatorio();
 
 /**
+ * Recusa das rotas da plataforma (spec 010, RF02 e RF03): sem perfil, `PLATAFORMA_ACESSO_NEGADO`;
+ * com perfil sem a permissão (Suporte numa rota de escrita), `PLATAFORMA_SOMENTE_LEITURA`. A
+ * falta de 2FA mantém o código da 003.
+ */
+const erroDaRecusaPlataforma = (
+  recusa: RecusaPermissao,
+  permissao: Permissao,
+  perfil: PerfilPlataforma | null,
+) => {
+  if (recusa === 'ACESSO_SEGUNDO_FATOR_OBRIGATORIO') {
+    return OrganizacoesErros.segundoFatorObrigatorio();
+  }
+  return perfil === null
+    ? OrganizacoesErros.plataformaAcessoNegado({ permissao })
+    : OrganizacoesErros.plataformaSomenteLeitura({ permissao });
+};
+
+/**
  * Decide o acesso de uma rota com `@ExigePermissao()` (fluxo 1 da spec 003, RF02 a RF05). Para
  * permissões da organização, faz uma única consulta: membro com a organização (RNF01).
  */
@@ -47,7 +65,9 @@ export class AvaliarPermissaoCasoDeUso {
     if (escopoDaPermissao(primeira) === 'PLATAFORMA') {
       for (const permissao of entrada.permissoes) {
         const recusa = avaliarPermissao(permissao, entrada.perfilPlataforma, fator);
-        if (recusa !== null) throw erroDaRecusa(recusa, permissao);
+        if (recusa !== null) {
+          throw erroDaRecusaPlataforma(recusa, permissao, entrada.perfilPlataforma);
+        }
       }
       return { perfilOrganizacao: null };
     }

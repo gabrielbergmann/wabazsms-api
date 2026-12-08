@@ -15,6 +15,9 @@ model Auditoria {
 
   @@index([organizacaoId, ocorridoEm], map: "auditoria_organizacao_ocorrido_idx")
   @@index([recursoTipo, recursoId], map: "auditoria_recurso_idx")
+  @@index([ocorridoEm(sort: Desc)], map: "auditoria_ocorrido_idx")
+  @@index([acao, ocorridoEm(sort: Desc)], map: "auditoria_acao_ocorrido_idx")
+  @@index([atorId, ocorridoEm(sort: Desc)], map: "auditoria_ator_ocorrido_idx")
   @@map("auditoria")
 }
 

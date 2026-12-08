@@ -9,11 +9,20 @@ import {
   CABECALHO_IDEMPOTENCIA,
   CABECALHO_REPETIDA,
 } from './compartilhado/apresentacao/idempotencia/idempotente.decorator';
-import { CAMINHO_DOCS, configurarOpenApi } from './compartilhado/apresentacao/openapi';
+import {
+  CAMINHO_DOCS,
+  type ComplementoOpenApi,
+  configurarOpenApi,
+} from './compartilhado/apresentacao/openapi';
 import type { Ambiente } from './compartilhado/infraestrutura/config/ambiente.esquema';
 import { CABECALHO_ID_REQUISICAO } from './compartilhado/infraestrutura/logs/gerar-id-requisicao';
+import { complementarOpenApiIntegracoes } from './modulos/integracoes/apresentacao/openapi-integracoes';
+import { LandingHostMiddleware } from './modulos/landings/infraestrutura/http/landing-host.middleware';
 
 export const PREFIXO_GLOBAL = 'v1';
+
+/** Acréscimos dos módulos ao OpenAPI (spec 009: esquema `EventoWebhook` e verificação). */
+export const COMPLEMENTOS_OPENAPI: readonly ComplementoOpenApi[] = [complementarOpenApiIntegracoes];
 const UM_ANO_SEGUNDOS = 31_536_000;
 
 const cabecalhosComuns = {
@@ -48,7 +57,7 @@ const helmetDocs = helmet({
 
 /**
  * Configuração HTTP comum ao `main.ts`, aos testes de integração e ao exportador do OpenAPI:
- * prefixo `/v1`, logger, cookies, helmet, CORS, pipe global e documentação.
+ * host das landings, prefixo `/v1`, logger, cookies, helmet, CORS, pipe global e documentação.
  */
 export function configurarAplicacao(app: NestExpressApplication): void {
   const config = app.get<ConfigService<Ambiente, true>>(ConfigService);
@@ -56,6 +65,9 @@ export function configurarAplicacao(app: NestExpressApplication): void {
   app.useLogger(app.get(Logger));
   app.useGlobalInterceptors(new LoggerErrorInterceptor());
   app.set('trust proxy', config.get('PROXY_CONFIAVEL_SALTOS', { infer: true }));
+  // Host das landings (spec 008, ADR-001): antes de cookies, helmet, CORS, log de requisição e
+  // rotas `/v1`; atende `<slug>.<LANDING_DOMINIO_BASE>` e encerra a resposta.
+  app.use(app.get(LandingHostMiddleware).tratar);
   app.setGlobalPrefix(PREFIXO_GLOBAL);
   app.use(cookieParser());
   app.use((req: Request, res: Response, proximo: NextFunction) => {
@@ -75,6 +87,6 @@ export function configurarAplicacao(app: NestExpressApplication): void {
     exposedHeaders: [CABECALHO_ID_REQUISICAO, 'Retry-After', CABECALHO_REPETIDA],
   });
   app.useGlobalPipes(criarPipeValidacao());
-  configurarOpenApi(app);
+  configurarOpenApi(app, COMPLEMENTOS_OPENAPI);
   app.enableShutdownHooks();
 }

@@ -4,7 +4,10 @@ import {
   type Usuario as LinhaUsuario,
 } from '../../../../compartilhado/infraestrutura/prisma/gerado/client';
 import { TransacaoPrisma } from '../../../../compartilhado/infraestrutura/prisma/transacao.prisma';
-import type { UsuarioRepositorio } from '../../aplicacao/portas/usuario.repositorio';
+import type {
+  FiltroUsuariosPlataforma,
+  UsuarioRepositorio,
+} from '../../aplicacao/portas/usuario.repositorio';
 import { Documento } from '../../../../compartilhado/dominio/documento.valor';
 import { IdentidadeErros } from '../../dominio/identidade.erros';
 import { type PerfilPlataforma, Usuario } from '../../dominio/usuario.entidade';
@@ -25,6 +28,8 @@ function paraEntidade(linha: LinhaUsuario): Usuario {
     criadoEm: linha.criadoEm,
     atualizadoEm: linha.atualizadoEm,
     ultimoLoginEm: linha.ultimoLoginEm,
+    bloqueadoEm: linha.bloqueadoEm,
+    bloqueioMotivo: linha.bloqueioMotivo,
   });
 }
 
@@ -40,6 +45,8 @@ function paraLinha(usuario: Usuario): LinhaUsuario {
     status: usuario.status,
     perfilPlataforma: usuario.perfilPlataforma,
     ultimoLoginEm: usuario.ultimoLoginEm,
+    bloqueadoEm: usuario.bloqueadoEm,
+    bloqueioMotivo: usuario.bloqueioMotivo,
     criadoEm: usuario.criadoEm,
     atualizadoEm: usuario.atualizadoEm,
   };
@@ -78,6 +85,37 @@ export class UsuarioRepositorioPrisma implements UsuarioRepositorio {
       orderBy: { criadoEm: 'asc' },
     });
     return linhas.map(paraEntidade);
+  }
+
+  /** Busca por nome ou e-mail com `ILIKE` (spec 010, RF16; índice de trigramas fica para depois). */
+  async listarPlataforma(
+    filtro: FiltroUsuariosPlataforma,
+  ): Promise<{ itens: Usuario[]; total: number }> {
+    const termo = filtro.busca?.trim();
+    const where: Prisma.UsuarioWhereInput = {
+      ...(termo === undefined || termo === ''
+        ? {}
+        : {
+            OR: [
+              { nome: { contains: termo, mode: 'insensitive' } },
+              { email: { contains: termo.toLowerCase() } },
+            ],
+          }),
+      ...(filtro.status === undefined ? {} : { status: filtro.status }),
+      ...(filtro.perfilPlataforma === undefined
+        ? {}
+        : { perfilPlataforma: filtro.perfilPlataforma }),
+    };
+    const [linhas, total] = await Promise.all([
+      this.transacao.cliente.usuario.findMany({
+        where,
+        orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }],
+        skip: (filtro.pagina - 1) * filtro.tamanho,
+        take: filtro.tamanho,
+      }),
+      this.transacao.cliente.usuario.count({ where }),
+    ]);
+    return { itens: linhas.map(paraEntidade), total };
   }
 
   async inserir(usuario: Usuario): Promise<void> {

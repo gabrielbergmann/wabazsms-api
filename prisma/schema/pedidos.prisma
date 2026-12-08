@@ -1,0 +1,119 @@
+// Módulo pedidos (spec 006): preço por nível, pedido de número e linha do tempo.
+// À mão na migração `pedidos`: o CHECK do preço e os índices parciais
+// (`pedidos_em_andamento_idx`, `pedidos_codigo_recebido_idx`).
+
+/// Preço de cada nível definido pelo Super Admin (DP-01, ADR-011). Sem preço = indisponível.
+model PrecoNivel {
+  nivel                  NivelPedido @id
+  precoCentavos          BigInt?     @map("preco_centavos")
+  atualizadoPorUsuarioId String?     @map("atualizado_por_usuario_id") @db.Uuid
+  atualizadoEm           DateTime    @map("atualizado_em") @db.Timestamptz(3)
+
+  atualizadoPor Usuario? @relation(fields: [atualizadoPorUsuarioId], references: [id])
+
+  @@map("precos_niveis")
+}
+
+/// Pedido de número (RF-PED-01 a 13). Preço congelado na criação; o dinheiro fica no
+/// livro-caixa da carteira com referência `{ PEDIDO, id }`.
+model Pedido {
+  id                     String                    @id @db.Uuid
+  organizacaoId          String                    @map("organizacao_id") @db.Uuid
+  usuarioId              String                    @map("usuario_id") @db.Uuid
+  chaveApiId             String?                   @map("chave_api_id") @db.Uuid
+  nivel                  NivelPedido
+  status                 StatusPedido
+  motivoCancelamento     MotivoCancelamentoPedido? @map("motivo_cancelamento")
+  precoCentavos          BigInt                    @map("preco_centavos")
+  numeroTelefone         String?                   @map("numero_telefone")
+  tentativaAtualId       String?                   @map("tentativa_atual_id") @db.Uuid
+  tentativaAtualOrdem    Int                       @default(0) @map("tentativa_atual_ordem")
+  tentativasMaximas      Int                       @map("tentativas_maximas")
+  janelaExpiraEm         DateTime                  @map("janela_expira_em") @db.Timestamptz(3)
+  tentativaPrazoEm       DateTime?                 @map("tentativa_prazo_em") @db.Timestamptz(3)
+  cancelavelApos         DateTime?                 @map("cancelavel_apos") @db.Timestamptz(3)
+  suportaNovoSms         Boolean                   @default(false) @map("suporta_novo_sms")
+  codigoRecebido         String?                   @map("codigo_recebido")
+  codigoRecebidoEm       DateTime?                 @map("codigo_recebido_em") @db.Timestamptz(3)
+  codigoApagadoEm        DateTime?                 @map("codigo_apagado_em") @db.Timestamptz(3)
+  novoSmsSolicitadoEm    DateTime?                 @map("novo_sms_solicitado_em") @db.Timestamptz(3)
+  ativacaoWaba           Json?                     @map("ativacao_waba")
+  aceiteVendaConcluidaEm DateTime                  @map("aceite_venda_concluida_em") @db.Timestamptz(3)
+  finalizadoEm           DateTime?                 @map("finalizado_em") @db.Timestamptz(3)
+  estornoCentavos        BigInt?                   @map("estorno_centavos")
+  estornadoEm            DateTime?                 @map("estornado_em") @db.Timestamptz(3)
+  criadoEm               DateTime                  @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm           DateTime                  @map("atualizado_em") @db.Timestamptz(3)
+
+  organizacao      Organizacao    @relation(fields: [organizacaoId], references: [id])
+  usuario          Usuario        @relation(fields: [usuarioId], references: [id])
+  chaveApi         ChaveApi?      @relation(fields: [chaveApiId], references: [id])
+  eventos          EventoPedido[]
+  tentativas       Tentativa[]
+  ativacaoWabaMeta AtivacaoWaba?
+
+  @@index([organizacaoId, criadoEm(sort: Desc)], map: "pedidos_organizacao_criado_idx")
+  @@index([organizacaoId, status, criadoEm(sort: Desc)], map: "pedidos_organizacao_status_criado_idx")
+  @@index([organizacaoId, nivel, criadoEm(sort: Desc)], map: "pedidos_organizacao_nivel_criado_idx")
+  @@index([organizacaoId, usuarioId, criadoEm(sort: Desc)], map: "pedidos_organizacao_usuario_criado_idx")
+  @@index([status, janelaExpiraEm], map: "pedidos_status_janela_idx")
+  @@index([criadoEm(sort: Desc)], map: "pedidos_criado_idx")
+  @@index([status, criadoEm(sort: Desc)], map: "pedidos_status_criado_idx")
+  @@map("pedidos")
+}
+
+/// Linha do tempo do pedido (RF-PED-11). `dados` nunca guarda o código (RNF06).
+model EventoPedido {
+  id         String           @id @db.Uuid
+  pedidoId   String           @map("pedido_id") @db.Uuid
+  tipo       TipoEventoPedido
+  ocorridoEm DateTime         @map("ocorrido_em") @db.Timestamptz(3)
+  dados      Json             @default("{}")
+
+  pedido Pedido @relation(fields: [pedidoId], references: [id])
+
+  @@index([pedidoId, ocorridoEm], map: "eventos_pedido_pedido_ocorrido_idx")
+  @@map("eventos_pedido")
+}
+
+enum NivelPedido {
+  BRONZE
+  SILVER
+  GOLD
+
+  @@map("nivel_pedido")
+}
+
+enum StatusPedido {
+  CRIADO
+  AGUARDANDO_CODIGO
+  CODIGO_RECEBIDO
+  CONCLUIDO
+  CANCELADO
+  EXPIRADO
+
+  @@map("status_pedido")
+}
+
+enum MotivoCancelamentoPedido {
+  CLIENTE
+  SEM_NUMERO_DISPONIVEL
+
+  @@map("motivo_cancelamento_pedido")
+}
+
+enum TipoEventoPedido {
+  CRIADO
+  NUMERO_OBTIDO
+  AGUARDANDO_CODIGO
+  NOVO_NUMERO
+  CODIGO_RECEBIDO
+  NOVO_SMS_SOLICITADO
+  NOVO_CODIGO_RECEBIDO
+  CONCLUIDO
+  CANCELADO
+  EXPIRADO
+  ESTORNADO
+
+  @@map("tipo_evento_pedido")
+}

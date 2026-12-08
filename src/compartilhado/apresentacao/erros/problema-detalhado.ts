@@ -1,11 +1,6 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { redigirCamposSensiveis } from '../../dominio/campos-sensiveis';
-import {
-  type CampoInvalido,
-  ErroDominio,
-  ErroValidacao,
-  type TipoErro,
-} from '../../dominio/erro-dominio';
+import { type CampoInvalido, ErroDominio, type TipoErro } from '../../dominio/erro-dominio';
 
 export const TIPO_CONTEUDO_PROBLEMA = 'application/problem+json';
 
@@ -113,7 +108,7 @@ function montar(
 
 function deErroDominio(erro: ErroDominio, base: Base): ConversaoProblema {
   const status = STATUS_POR_TIPO[erro.tipo];
-  const erros = erro instanceof ErroValidacao ? [...erro.erros] : undefined;
+  const erros = erro.erros === undefined ? undefined : [...erro.erros];
   return {
     problema: montar(base, status, erro.codigo, erro.mensagemUsuario, erros, erro.extensoes),
     gravidade: status >= 500 ? 'erro' : 'nenhuma',

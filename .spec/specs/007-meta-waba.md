@@ -8,9 +8,9 @@
 |-------|-------|
 | ID | 007 |
 | Slug | `meta-waba` |
-| Status | Rascunho |
+| Status | Concluída |
 | Criada em | 2026-12-03 |
-| Atualizada em | 2026-12-03 |
+| Atualizada em | 2026-12-07 |
 | Responsável | Gabriel (decisões provisórias do agente) |
 
 ## Objetivo
@@ -583,6 +583,88 @@ impede a subida.
   `nock`/MSW (dependência extra para o mesmo efeito) e SDK da Meta (não há SDK oficial
   para a Graph API em Node no guia).
 - **Consequências:** a versão do Node precisa de `fetch` estável (Node 26, DP-18).
+
+### ADR-009 — Jobs de sincronização e ativação sem retenção (atende: RF09, RF15 a RF24)
+- **Contexto:** o `jobId` fixo deduplica, mas um job concluído e retido bloqueia o próximo com o mesmo id.
+- **Decisão:** `sincronizar-bm-<bm>` e `ativacao-<id>-<etapa>[-tN]` com `removeOnComplete` e
+  `removeOnFail` `true`; o id só deduplica enquanto o job está pendente ou ativo. O webhook
+  (`meta-webhook-<sha>`) usa a retenção global.
+- **Motivo:** uma nova sincronização pedida depois de uma concluída precisa entrar na fila.
+  Descartado: id com horário (perde a deduplicação de pedidos seguidos).
+- **Consequências:** histórico de jobs da Meta só no log.
+
+### ADR-010 — A varredura respeita a espera das repetições (atende: RF18, RF24)
+- **Contexto:** a varredura reenfileira ativações paradas; sem freio, adiantava a repetição
+  agendada com espera exponencial.
+- **Decisão:** `AtivacaoWaba.aguardandoRepeticao(agora)` devolve verdadeiro enquanto
+  `atualizadoEm + esperaAntesDaTentativa(tentativas)` não passou (folga de 1 s); o avanço
+  responde `AGUARDANDO` sem chamar a Meta.
+- **Motivo:** a regra fica no domínio e vale para job e varredura. Descartado: checar só no
+  agendador (a varredura não sabe da espera).
+- **Consequências:** a ativação parada além da espera continua sendo retomada pela varredura.
+
+### ADR-011 — Código aceito desde o início do `request_code` (atende: RF18, RF19)
+- **Contexto:** o SMS pode chegar ao fornecedor antes de a resposta da Meta voltar.
+- **Decisão:** `codigoSolicitado(agora, solicitadoEm)` grava o horário em que a chamada
+  começou; o código recebido a partir dele vale.
+- **Motivo:** não descartar o código certo por corrida de milissegundos. Descartado: aceitar
+  qualquer código do pedido (um código antigo confirmaria o número errado).
+- **Consequências:** `ChamadaPendente` leva `etapa` e `iniciadaEm`.
+
+### ADR-012 — Conclusão só para a mesma etapa em execução (atende: RF15 a RF24)
+- **Contexto:** um job velho pode terminar a chamada depois de outra etapa já ter avançado.
+- **Decisão:** a conclusão só grava se a ativação está `EM_ANDAMENTO`, com `etapaEmExecucao`
+  e na mesma etapa da chamada; senão responde `IGNORADA`.
+- **Motivo:** evita voltar a etapa ou gravar resultado de outra chamada. Descartado: versão
+  otimista na linha (mais uma coluna para o mesmo efeito, com o `FOR UPDATE` já existente).
+- **Consequências:** nenhuma.
+
+### ADR-013 — Dado de job inválido é `UnrecoverableError` (atende: RNF de filas)
+- **Decisão:** os processadores validam o `data` com Zod e lançam `UnrecoverableError` se
+  não bate; falhas vão ao log por `@OnWorkerEvent('failed')`.
+- **Motivo:** repetir um job malformado só gasta tentativas. Descartado: aceitar e ignorar
+  em silêncio.
+- **Consequências:** job inválido fica em `failed` pela retenção global de 7 dias.
+
+### ADR-014 — Envelope do webhook lido item a item, com tolerância (atende: RF26 a RF29)
+- **Decisão:** cada `entry` e `change` é lido à parte; item ruim é pulado; campo opcional fora
+  do formato vira nulo; campo obrigatório desconhecido vira `outro`. `waba_ban_state` aceita
+  texto ou lista; `alert_type` direto ou em `alert_info`; teto por `_per_business` ou `_per_waba`.
+- **Motivo:** a Meta muda campos sem aviso e um item ruim não pode derrubar o lote.
+  Descartado: esquema estrito por corpo (um campo novo rejeitaria tudo).
+- **Consequências:** campo novo da Meta é ignorado até ser mapeado.
+
+### ADR-015 — Desconexão apaga na transação e cancela assinaturas depois do commit (atende: RF11)
+- **Decisão:** o token é decifrado antes; BM, WABAs e números são apagados e a auditoria
+  gravada na transação; o cancelamento da assinatura de webhooks roda em `aposConfirmar`,
+  pulando a WABA que outra organização ainda tem; falha só vai ao log.
+- **Motivo:** uma recusa da transação (ativação iniciada no meio) não deixa a BM conectada sem
+  webhooks. Descartado: cancelar antes de apagar (ordem anterior).
+- **Consequências:** a auditoria não registra quantas assinaturas foram canceladas.
+
+### ADR-016 — Sincronização recusada para BM sem acesso (atende: RF09, RF12)
+- **Decisão:** `SolicitarSincronizacaoBm` responde `META_BM_EXIGE_REAUTORIZACAO` quando a BM
+  não está `CONECTADA`, sem enfileirar nem marcar pendência.
+- **Motivo:** o processador ignora essa BM; a pendência ficaria marcada sem rodar.
+- **Consequências:** o front mostra a reautorização em vez de "sincronizando".
+
+### ADR-017 — Teto de números sem contar a ativação duas vezes (atende: RF15)
+- **Decisão:** o teto soma os números da BM e as ativações `EM_ANDAMENTO` cujo número ainda não
+  está em `meta_numeros` (`contarEmAndamentoForaDosNumerosNaBm`, SQL com `NOT EXISTS`).
+- **Motivo:** depois da sincronização o número aparece nos dois lados e recusava ativação válida.
+- **Consequências:** nenhuma.
+
+### ADR-018 — Troca do adaptador da 006 e ligação entre módulos (atende: RF15, RF16)
+- **Decisão:** `AtivacaoWabaDesativada` e `PEDIDO_ATIVACAO_WABA_INDISPONIVEL` saem; `pedidos`
+  usa `AtivacaoWabaMetaAdaptador`, que chama `PrepararAtivacaoWabaCasoDeUso`; os módulos se
+  importam por `forwardRef`; eventos de pedido entram como constantes locais. Integração
+  desativada responde `META_INTEGRACAO_DESATIVADA`. Links das notificações: `/integracoes/bms`
+  e `/pedidos/<id>`. Ban da WABA mapeado por `Map` (chave como `toString` não casa protótipo).
+  Deduplicação do webhook apaga a chave no Redis (`esquecer`) se enfileirar falhar.
+- **Motivo:** completa a ADR-007 da 006 sem `pedidos` importar o domínio de `meta`.
+- **Consequências:** o teste de integração troca os provedores `OPCOES_META`, `META_GRAPH` e
+  `ASSINATURA_WEBHOOK_META` em vez de usar variáveis de ambiente; escrito e não executado
+  (Docker parado).
 
 ## Riscos e trade-offs
 

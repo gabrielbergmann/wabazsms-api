@@ -8,9 +8,9 @@
 |-------|-------|
 | ID | 008 |
 | Slug | `landings-verificacao` |
-| Status | Rascunho |
+| Status | Concluída |
 | Criada em | 2026-12-03 |
-| Atualizada em | 2026-12-03 |
+| Atualizada em | 2026-12-07 |
 | Responsável | Gabriel (decisões provisórias do agente) |
 
 ## Objetivo
@@ -510,6 +510,46 @@ lista).
 - **Motivo:** evita regra de dinheiro nova e dá à Cronn como tirar phishing do ar.
   Descartado: exclusão com reembolso proporcional.
 - **Consequências:** o cliente que quer tirar a página antes do prazo espera o vencimento.
+
+### ADR-008 — Upload multipart sem `@types/multer` (atende: RF09)
+- **Decisão:** tipo local `ArquivoEnviado` (`buffer`, `size`, `mimetype`, `originalname`); o campo `uso` validado com Zod no controlador e o multipart documentado com `@ApiBody`; o `PayloadTooLargeException` do multer vira `LANDING_IMAGEM_GRANDE_DEMAIS`.
+- **Motivo:** sem dependência nova só por tipos. Descartado: instalar `@types/multer` (não autorizado).
+
+### ADR-009 — Esquema Zod dos dados reaproveitado na leitura do `jsonb` (atende: RF02, RF03)
+- **Decisão:** `dadosLandingEsquema` vive na apresentação e o repositório Prisma o usa para validar o `jsonb` lido, com `versao_dados`.
+- **Motivo:** uma única fonte de verdade do formato. Descartado: esquema duplicado no domínio e na infraestrutura.
+
+### ADR-010 — `ErroDominio` com lista de campos (atende: RF15)
+- **Decisão:** `ErroDominio` ganhou `erros`, levado ao Problem Details; `LANDING_INCOMPLETA` lista os campos que faltam.
+- **Motivo:** o app aponta cada campo pendente. Descartado: mensagem única com os campos no texto.
+
+### ADR-011 — Status efetivo nas respostas e no filtro (atende: RF21)
+- **Decisão:** `PUBLICADA` com `venceEm` passado aparece como `VENCIDA` antes do job; `vencidaEm` recebe o próprio `venceEm`.
+- **Motivo:** a regra do RF21 vale na API sem depender do horário do job; retenção determinística. Descartado: esperar a varredura para mudar o status visível.
+
+### ADR-012 — Efeitos fora da transação (atende: RF09 a RF24)
+- **Decisão:** auditoria na transação; jobs e remoção de objetos no S3 em `aposConfirmar` (falha só no log); upload grava no S3 antes do banco e remove o objeto se a transação falhar; um logo novo remove os anteriores.
+- **Motivo:** nenhum job ou objeto apagado por transação desfeita. Descartado: S3 dentro da transação (não é transacional).
+
+### ADR-013 — Limite de landings por organização sem lock (atende: RF01)
+- **Decisão:** contagem na transação, sem `FOR UPDATE`; uma corrida pode passar o limite em 1.
+- **Motivo:** limite de uso, não financeiro. Descartado: bloquear a organização a cada criação.
+
+### ADR-014 — Prévia e host público recusam landing retirada, apagada ou de organização bloqueada (atende: RF12, RF24, RF28)
+- **Decisão:** mesmo com token válido; organização não encontrada conta como bloqueada.
+- **Motivo:** na dúvida, não serve. Descartado: confiar só no token.
+
+### ADR-015 — Cabeçalhos e cache do middleware de host (atende: RF25 a RF28)
+- **Decisão:** sem `X-Powered-By`; `Cross-Origin-Resource-Policy: same-origin`; HSTS só em produção; cache `max-age=60` (HTML/CSS) e `300` (imagens), `no-store` na prévia e fora de 200; erro interno ou do limitador vira 503 com a página genérica sem CSS nem script; log só com slug e caminho.
+- **Motivo:** conteúdo do cliente com cache curto e sem vazar o token. Descartado: cache longo (retirada demoraria a sair do ar).
+
+### ADR-016 — Aviso de vencimento para o publicador e os Admins (atende: RF20)
+- **Decisão:** os dois envios usam a chave `landing.perto_de_vencer:landing:<id>:<venceEmMs>`; Admins pela permissão `equipe:gerenciar`.
+- **Motivo:** quem publicou e quem gerencia ficam sabendo, sem aviso repetido. Descartado: só o publicador.
+
+### ADR-017 — Exclusão idempotente e preço removível (atende: RF23, RF06)
+- **Decisão:** excluir `APAGADA` responde 204 sem auditoria; `APAGADA` sai da listagem padrão, mas o `Obter` devolve o registro (nome mantido, `dados` e `slug` zerados); slug automático tenta até 50 candidatos; `DefinirPrecoLanding` aceita `null` (auditoria `landings.preco_definido`); erros do sharp mapeados para dimensões, tipo ou imagem corrompida. Migração `20261207200000_landings` gerada sem banco; integração escrita e não executada (Docker parado).
+- **Motivo:** repetir uma exclusão não falha; a 010 consegue tirar um prazo de venda. Descartado: erro 404 na segunda exclusão.
 
 ## Riscos e trade-offs
 

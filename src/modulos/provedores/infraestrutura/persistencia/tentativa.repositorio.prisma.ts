@@ -7,6 +7,8 @@ import { TransacaoPrisma } from '../../../../compartilhado/infraestrutura/prisma
 import type {
   EstatisticaProvedor,
   FiltroTentativas,
+  ResumoProvedorPeriodo,
+  ResumoTentativasPedido,
   TentativaComProvedor,
   TentativaRepositorio,
 } from '../../aplicacao/portas/tentativa.repositorio';
@@ -114,6 +116,7 @@ export class TentativaRepositorioPrisma implements TentativaRepositorio {
       ...(filtro.provedor === undefined ? {} : { provedor: { codigo: filtro.provedor } }),
       ...(filtro.status === undefined ? {} : { status: filtro.status }),
       ...(filtro.organizacaoId === undefined ? {} : { organizacaoId: filtro.organizacaoId }),
+      ...(filtro.pedidoId === undefined ? {} : { pedidoId: filtro.pedidoId }),
       ...(filtro.de === undefined && filtro.ate === undefined
         ? {}
         : {
@@ -153,6 +156,71 @@ export class TentativaRepositorioPrisma implements TentativaRepositorio {
       custos.set(linha.pedidoId, (custos.get(linha.pedidoId) ?? 0n) + custo);
     }
     return custos;
+  }
+
+  /** Agregação com o índice `tentativas_provedor_criado_idx` (spec 010, RNF02). */
+  async resumirPorProvedor(inicio: Date, fim: Date): Promise<Map<string, ResumoProvedorPeriodo>> {
+    const linhas = await this.transacao.cliente.$queryRaw<
+      {
+        provedor_id: string;
+        tentativas: number;
+        sucessos: number;
+        segundos: number;
+        custo: bigint;
+      }[]
+    >`
+      SELECT provedor_id::text AS provedor_id,
+             COUNT(*)::int AS tentativas,
+             COUNT(*) FILTER (WHERE codigo_recebido_em IS NOT NULL)::int AS sucessos,
+             COALESCE(FLOOR(SUM(EXTRACT(EPOCH FROM (codigo_recebido_em - numero_obtido_em)))
+               FILTER (WHERE codigo_recebido_em IS NOT NULL)), 0)::int AS segundos,
+             COALESCE(SUM(COALESCE(custo_brl_centavos, 0) + custo_adicional_brl_centavos), 0)::bigint
+               AS custo
+        FROM tentativas
+       WHERE criado_em >= ${inicio} AND criado_em < ${fim} AND numero_obtido_em IS NOT NULL
+       GROUP BY provedor_id`;
+    return new Map(
+      linhas.map((linha) => [
+        linha.provedor_id,
+        {
+          tentativas: linha.tentativas,
+          sucessos: linha.sucessos,
+          segundosAteCodigo: linha.segundos,
+          custoBrlCentavos: linha.custo,
+        },
+      ]),
+    );
+  }
+
+  async resumirPorPedidos(
+    pedidoIds: readonly string[],
+  ): Promise<Map<string, ResumoTentativasPedido>> {
+    const linhas = await this.transacao.cliente.tentativa.findMany({
+      where: { pedidoId: { in: [...pedidoIds] } },
+      select: {
+        pedidoId: true,
+        provedorId: true,
+        ordem: true,
+        numeroObtidoEm: true,
+        custoBrlCentavos: true,
+        custoAdicionalBrlCentavos: true,
+      },
+      orderBy: [{ ordem: 'asc' }, { criadoEm: 'asc' }],
+    });
+    const resumos = new Map<string, ResumoTentativasPedido>();
+    for (const linha of linhas) {
+      const anterior = resumos.get(linha.pedidoId);
+      const custo =
+        linha.numeroObtidoEm === null
+          ? 0n
+          : (linha.custoBrlCentavos ?? 0n) + linha.custoAdicionalBrlCentavos;
+      resumos.set(linha.pedidoId, {
+        tentativas: (anterior?.tentativas ?? 0) + 1,
+        custoBrlCentavos: (anterior?.custoBrlCentavos ?? 0n) + custo,
+        provedorFinalId: linha.provedorId,
+      });
+    }
+    return resumos;
   }
 
   async listarEmAndamento(

@@ -34,4 +34,12 @@ export const IdempotenciaErros = {
       tipo: 'NAO_AUTENTICADO',
       mensagemUsuario: 'Entre na sua conta para fazer esta operação.',
     }),
+  /** Parâmetro de escopo da rota ausente ou fora do formato UUID (spec 010, ADR-005). */
+  escopoInvalido: (): ErroDominio =>
+    new ErroDominio({
+      codigo: 'IDEMPOTENCIA_ESCOPO_INVALIDO',
+      tipo: 'VALIDACAO',
+      mensagemUsuario:
+        'O identificador da organização no endereço é inválido. Confira e envie de novo.',
+    }),
 };

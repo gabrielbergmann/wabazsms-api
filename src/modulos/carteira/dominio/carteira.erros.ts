@@ -41,17 +41,13 @@ export const CarteiraErros = {
       tipo: 'CONFLITO',
       mensagemUsuario: 'O valor reservado já foi liberado e não pode ser cobrado.',
     }),
-  estornoAcimaDoCapturado: (capturado: Dinheiro): ErroDominio =>
+  /** A soma dos estornos passaria do capturado; `restante` é o que ainda pode ser estornado. */
+  estornoAcimaDoCapturado: (restante: Dinheiro): ErroDominio =>
     new ErroDominio({
       codigo: 'CARTEIRA_ESTORNO_ACIMA_DO_CAPTURADO',
       tipo: 'REGRA_NEGOCIO',
-      mensagemUsuario: `O estorno não pode passar do valor cobrado (${capturado.formatar()}).`,
-    }),
-  estornoJaRealizado: (): ErroDominio =>
-    new ErroDominio({
-      codigo: 'CARTEIRA_ESTORNO_JA_REALIZADO',
-      tipo: 'CONFLITO',
-      mensagemUsuario: 'Esta operação já foi estornada.',
+      mensagemUsuario: `O estorno não pode passar do valor cobrado ainda não estornado (${restante.formatar()}).`,
+      contexto: { restanteCentavos: restante.centavos.toString() },
     }),
   ajusteSaldoNegativo: (disponivel: Dinheiro): ErroDominio =>
     new ErroDominio({

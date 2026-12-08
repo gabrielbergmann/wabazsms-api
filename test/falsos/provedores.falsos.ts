@@ -13,6 +13,7 @@ import type { Relogio } from '../../src/compartilhado/aplicacao/relogio.porta';
 import type { Cifrador } from '../../src/compartilhado/aplicacao/cifrador.porta';
 import { Dinheiro } from '../../src/compartilhado/dominio/dinheiro';
 import type { EventoDominio } from '../../src/compartilhado/dominio/evento-dominio';
+import type { AgendadorSaldoPorta } from '../../src/modulos/provedores/aplicacao/portas/agendador-saldo.porta';
 import type { AgendadorTentativasPorta } from '../../src/modulos/provedores/aplicacao/portas/agendador-tentativas.porta';
 import type {
   CacheOfertasPorta,
@@ -41,6 +42,8 @@ import type { ProvedorRepositorio } from '../../src/modulos/provedores/aplicacao
 import type { RegistroProvedoresPorta } from '../../src/modulos/provedores/aplicacao/portas/registro-provedores.porta';
 import type {
   EstatisticaProvedor,
+  ResumoProvedorPeriodo,
+  ResumoTentativasPedido,
   FiltroTentativas,
   TentativaComProvedor,
   TentativaRepositorio,
@@ -385,6 +388,58 @@ export class TentativaRepositorioMemoria implements TentativaRepositorio {
     return Promise.resolve(custos);
   }
 
+  resumirPorProvedor(inicio: Date, fim: Date): Promise<Map<string, ResumoProvedorPeriodo>> {
+    const resumos = new Map<string, ResumoProvedorPeriodo>();
+    for (const item of this.linhas.values()) {
+      const dados = item.dados;
+      if (dados.numeroObtidoEm === null || dados.criadoEm < inicio || dados.criadoEm >= fim) {
+        continue;
+      }
+      const atual = resumos.get(dados.provedorId) ?? {
+        tentativas: 0,
+        sucessos: 0,
+        segundosAteCodigo: 0,
+        custoBrlCentavos: 0n,
+      };
+      const comCodigo = dados.codigoRecebidoEm !== null;
+      resumos.set(dados.provedorId, {
+        tentativas: atual.tentativas + 1,
+        sucessos: atual.sucessos + (comCodigo ? 1 : 0),
+        segundosAteCodigo:
+          atual.segundosAteCodigo +
+          (dados.codigoRecebidoEm === null
+            ? 0
+            : Math.floor(
+                (dados.codigoRecebidoEm.getTime() - dados.numeroObtidoEm.getTime()) / 1000,
+              )),
+        custoBrlCentavos:
+          atual.custoBrlCentavos + (dados.custoBrlCentavos ?? 0n) + dados.custoAdicionalBrlCentavos,
+      });
+    }
+    return Promise.resolve(resumos);
+  }
+
+  resumirPorPedidos(pedidoIds: readonly string[]): Promise<Map<string, ResumoTentativasPedido>> {
+    const resumos = new Map<string, ResumoTentativasPedido>();
+    const ordenadas = [...this.linhas.values()]
+      .filter((item) => pedidoIds.includes(item.dados.pedidoId))
+      .sort((a, b) => a.dados.ordem - b.dados.ordem);
+    for (const item of ordenadas) {
+      const dados = item.dados;
+      const anterior = resumos.get(dados.pedidoId);
+      const custo =
+        dados.numeroObtidoEm === null
+          ? 0n
+          : (dados.custoBrlCentavos ?? 0n) + dados.custoAdicionalBrlCentavos;
+      resumos.set(dados.pedidoId, {
+        tentativas: (anterior?.tentativas ?? 0) + 1,
+        custoBrlCentavos: (anterior?.custoBrlCentavos ?? 0n) + custo,
+        provedorFinalId: dados.provedorId,
+      });
+    }
+    return Promise.resolve(resumos);
+  }
+
   listarEmAndamento(status: readonly StatusTentativa[], limite: number): Promise<Tentativa[]> {
     return Promise.resolve(
       [...this.linhas.values()]
@@ -505,6 +560,15 @@ export class AgendadorMemoria implements AgendadorTentativasPorta {
 
   tentativasComJob(tipo: 'consulta' | 'cancelamento' | 'conclusao'): Promise<Set<string>> {
     return Promise.resolve(this.comJob[tipo]);
+  }
+}
+
+export class AgendadorSaldoMemoria implements AgendadorSaldoPorta {
+  readonly solicitados: CodigoProvedor[] = [];
+
+  solicitarAtualizacao(codigo: CodigoProvedor): Promise<void> {
+    this.solicitados.push(codigo);
+    return Promise.resolve();
   }
 }
 

@@ -32,6 +32,8 @@ export interface ProvedorConfigurado {
   credencialConfigurada: boolean;
   segredoWebhookConfigurado: boolean;
   configuracao: Record<string, unknown>;
+  /** Momento da gravação (spec 010: `credenciaisAtualizadasEm`). */
+  atualizadoEm: Date;
 }
 
 /** Contexto (AAD) da cifra: o segredo só decifra na linha do próprio provedor. */
@@ -111,6 +113,7 @@ export class ConfigurarProvedorCasoDeUso {
         credencialConfigurada: provedor.dados.credencialCifrada !== null,
         segredoWebhookConfigurado: provedor.dados.segredoWebhookCifrado !== null,
         configuracao,
+        atualizadoEm: agora,
       };
     });
   }

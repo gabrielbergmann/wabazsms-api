@@ -1,3 +1,7 @@
+import { BloquearUsuarioCasoDeUso } from './aplicacao/casos-de-uso/bloquear-usuario.caso-de-uso';
+import { DesbloquearUsuarioCasoDeUso } from './aplicacao/casos-de-uso/desbloquear-usuario.caso-de-uso';
+import { ListarUsuariosPlataformaCasoDeUso } from './aplicacao/casos-de-uso/listar-usuarios-plataforma.caso-de-uso';
+import { ObterUsuarioPlataformaCasoDeUso } from './aplicacao/casos-de-uso/obter-usuario-plataforma.caso-de-uso';
 import { forwardRef, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -83,6 +87,10 @@ type Config = ConfigService<Ambiente, true>;
 
 export const CASOS_DE_USO_IDENTIDADE = [
   AceitarConviteNaSessaoCasoDeUso,
+  BloquearUsuarioCasoDeUso,
+  DesbloquearUsuarioCasoDeUso,
+  ListarUsuariosPlataformaCasoDeUso,
+  ObterUsuarioPlataformaCasoDeUso,
   AtivarDoisFatoresCasoDeUso,
   BuscarUsuarioPorEmailCasoDeUso,
   BuscarUsuariosPorIdsCasoDeUso,
@@ -220,6 +228,11 @@ function provedorGoogle(config: Config): ProvedorOidcGoogle {
     ListarUsuariosPorPerfilPlataformaCasoDeUso,
     CadastrarUsuarioCasoDeUso,
     DefinirPerfilPlataformaCasoDeUso,
+    // Plataforma (spec 010).
+    ListarUsuariosPlataformaCasoDeUso,
+    ObterUsuarioPlataformaCasoDeUso,
+    BloquearUsuarioCasoDeUso,
+    DesbloquearUsuarioCasoDeUso,
   ],
 })
 export class IdentidadeModulo {}

@@ -28,6 +28,11 @@ export interface DadosErroDominio {
    * resposta (ex.: `faltaCentavos`). Só números e textos não sensíveis (ADR-011 da spec 004).
    */
   extensoes?: Readonly<Record<string, number | string>>;
+  /**
+   * Campos pendentes ou inválidos, publicados como `erros` no Problem Details (ex.:
+   * `LANDING_INCOMPLETA` da spec 008, 422 com a lista do que falta).
+   */
+  erros?: readonly CampoInvalido[];
 }
 
 /** Erro de negócio tipado, sem dependência de HTTP (skill logs-erros). */
@@ -38,6 +43,7 @@ export class ErroDominio extends Error {
   readonly mensagemUsuario: string;
   readonly contexto: Record<string, unknown>;
   readonly extensoes: Readonly<Record<string, number | string>>;
+  readonly erros: readonly CampoInvalido[] | undefined;
 
   constructor(dados: DadosErroDominio) {
     super(dados.codigo);
@@ -46,6 +52,7 @@ export class ErroDominio extends Error {
     this.mensagemUsuario = dados.mensagemUsuario;
     this.contexto = dados.contexto ?? {};
     this.extensoes = dados.extensoes ?? {};
+    this.erros = dados.erros;
   }
 }
 
@@ -57,7 +64,7 @@ export interface CampoInvalido {
 
 /** Erro de validação de entrada com a lista de campos (HTTP 400). */
 export class ErroValidacao extends ErroDominio {
-  readonly erros: readonly CampoInvalido[];
+  override readonly erros: readonly CampoInvalido[];
 
   constructor(erros: readonly CampoInvalido[]) {
     super({

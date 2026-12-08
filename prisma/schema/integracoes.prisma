@@ -1,0 +1,116 @@
+// Módulo integracoes (spec 009): chaves da API pública, webhooks de saída, entregas e tentativas.
+// À mão na migração `integracoes`: os CHECKs de formato (prefixo, hash, segredo cifrado, URL),
+// de consistência da revogação e da desativação, de contadores não negativos e o tamanho do
+// erro resumido das tentativas.
+
+/// Chave de API da organização (RF01 a RF11). Só o prefixo e o SHA-256 do segredo são
+/// guardados (ADR-002); revogada fica para auditoria (RNF05).
+model ChaveApi {
+  id                   String           @id @db.Uuid
+  organizacaoId        String           @map("organizacao_id") @db.Uuid
+  nome                 String
+  prefixo              String
+  hashSegredo          String           @map("hash_segredo")
+  escopos              EscopoChaveApi[]
+  ipsPermitidos        String[]         @map("ips_permitidos")
+  criadaPorUsuarioId   String           @map("criada_por_usuario_id") @db.Uuid
+  criadaEm             DateTime         @map("criada_em") @db.Timestamptz(3)
+  revogadaEm           DateTime?        @map("revogada_em") @db.Timestamptz(3)
+  revogadaPorUsuarioId String?          @map("revogada_por_usuario_id") @db.Uuid
+  ultimoUsoEm          DateTime?        @map("ultimo_uso_em") @db.Timestamptz(3)
+  ultimoUsoIp          String?          @map("ultimo_uso_ip")
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id])
+  criadaPor   Usuario     @relation("ChaveApiCriadaPor", fields: [criadaPorUsuarioId], references: [id])
+  revogadaPor Usuario?    @relation("ChaveApiRevogadaPor", fields: [revogadaPorUsuarioId], references: [id])
+  pedidos     Pedido[]
+
+  @@unique([prefixo], map: "chaves_api_prefixo_uq")
+  @@index([organizacaoId, criadaEm], map: "chaves_api_organizacao_criada_idx")
+  @@map("chaves_api")
+}
+
+/// Webhook de saída (RF17 a RF26). `segredoCifrado` no formato do `Cifrador` da 001, amarrado
+/// ao id do webhook; `eventos` com os nomes do catálogo do RF20.
+model WebhookSaida {
+  id                 String    @id @db.Uuid
+  organizacaoId      String    @map("organizacao_id") @db.Uuid
+  url                String
+  descricao          String?
+  eventos            String[]
+  segredoCifrado     String    @map("segredo_cifrado")
+  ativo              Boolean
+  falhasSeguidas     Int       @map("falhas_seguidas")
+  desativadoMotivo   String?   @map("desativado_motivo")
+  desativadoEm       DateTime? @map("desativado_em") @db.Timestamptz(3)
+  criadoPorUsuarioId String    @map("criado_por_usuario_id") @db.Uuid
+  criadoEm           DateTime  @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm       DateTime  @map("atualizado_em") @db.Timestamptz(3)
+
+  organizacao Organizacao      @relation(fields: [organizacaoId], references: [id])
+  criadoPor   Usuario          @relation("WebhookSaidaCriadoPor", fields: [criadoPorUsuarioId], references: [id])
+  entregas    EntregaWebhook[]
+
+  @@index([organizacaoId, ativo], map: "webhooks_saida_organizacao_ativo_idx")
+  @@map("webhooks_saida")
+}
+
+/// Entrega de um evento a um webhook (RF20 a RF26). `corpo` é o texto exato enviado e assinado
+/// (ADR-007); `eventoOrigem` (`<evento>:<recurso>:<ocorridoEm>`) impede entrega repetida.
+model EntregaWebhook {
+  id               String               @id @db.Uuid
+  organizacaoId    String               @map("organizacao_id") @db.Uuid
+  webhookId        String               @map("webhook_id") @db.Uuid
+  eventoId         String               @map("evento_id") @db.Uuid
+  eventoOrigem     String               @map("evento_origem")
+  tipoEvento       String               @map("tipo_evento")
+  corpo            String
+  status           StatusEntregaWebhook
+  tentativas       Int
+  reenvios         Int
+  ultimoStatusHttp Int?                 @map("ultimo_status_http")
+  ultimoErro       String?              @map("ultimo_erro")
+  entregueEm       DateTime?            @map("entregue_em") @db.Timestamptz(3)
+  criadoEm         DateTime             @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm     DateTime             @map("atualizado_em") @db.Timestamptz(3)
+
+  webhook           WebhookSaida              @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  tentativasEntrega TentativaEntregaWebhook[]
+
+  @@unique([webhookId, eventoOrigem], map: "entregas_webhook_webhook_origem_uq")
+  @@index([webhookId, criadoEm(sort: Desc)], map: "entregas_webhook_webhook_criado_idx")
+  @@index([criadoEm], map: "entregas_webhook_criado_idx")
+  @@map("entregas_webhook")
+}
+
+/// Tentativa de entrega (RF22): status HTTP, duração e erro resumido (sem corpo da resposta).
+model TentativaEntregaWebhook {
+  id         String   @id @db.Uuid
+  entregaId  String   @map("entrega_id") @db.Uuid
+  numero     Int
+  statusHttp Int?     @map("status_http")
+  duracaoMs  Int      @map("duracao_ms")
+  erro       String?
+  iniciadaEm DateTime @map("iniciada_em") @db.Timestamptz(3)
+
+  entrega EntregaWebhook @relation(fields: [entregaId], references: [id], onDelete: Cascade)
+
+  @@unique([entregaId, numero], map: "tentativas_entrega_webhook_entrega_numero_uq")
+  @@map("tentativas_entrega_webhook")
+}
+
+enum EscopoChaveApi {
+  NUMEROS_COMPRAR
+  PEDIDOS_LER
+  CARTEIRA_LER
+
+  @@map("escopo_chave_api")
+}
+
+enum StatusEntregaWebhook {
+  PENDENTE
+  ENTREGUE
+  FALHOU
+
+  @@map("status_entrega_webhook")
+}

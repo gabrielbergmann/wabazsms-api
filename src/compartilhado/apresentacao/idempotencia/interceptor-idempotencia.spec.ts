@@ -28,6 +28,18 @@ class ControladorTeste {
   livre(): void {
     /* rota de teste */
   }
+
+  @Post()
+  @Idempotente({ opcional: true })
+  opcional(): void {
+    /* rota de teste */
+  }
+
+  @Post()
+  @Idempotente({ escopoParametro: 'organizacaoId' })
+  plataforma(): void {
+    /* rota de teste */
+  }
 }
 
 const ORGANIZACAO = '0193a3f2-7c1e-7b55-9a1e-3f0c2d4b8e61';
@@ -37,6 +49,7 @@ interface Requisicao {
   method: string;
   originalUrl: string;
   body: unknown;
+  params: Record<string, string>;
   contexto: ContextoRequisicao;
   get(nome: string): string | undefined;
 }
@@ -60,13 +73,19 @@ describe('InterceptorIdempotencia', () => {
   });
 
   function execucao(
-    metodo: 'criar' | 'confirmar' | 'livre',
-    opcoes: { chave?: string; corpo?: unknown; organizacaoId?: string } = {},
+    metodo: 'criar' | 'confirmar' | 'livre' | 'opcional' | 'plataforma',
+    opcoes: {
+      chave?: string;
+      corpo?: unknown;
+      organizacaoId?: string;
+      params?: Record<string, string>;
+    } = {},
   ): ExecutionContextHost {
     const req: Requisicao = {
       method: 'POST',
       originalUrl: '/v1/recargas?origem=app',
       body: opcoes.corpo ?? { valorCentavos: 5000 },
+      params: opcoes.params ?? {},
       contexto: {
         requestId: 'r1',
         ip: '127.0.0.1',
@@ -88,6 +107,26 @@ describe('InterceptorIdempotencia', () => {
   it('ignora rota sem @Idempotente', async () => {
     const resposta = interceptor.intercept(execucao('livre'), { handle: () => of('ok') });
     await expect(lastValueFrom(resposta)).resolves.toBe('ok');
+  });
+
+  it('com @Idempotente({ opcional: true }) passa sem chave e age quando ela vem', async () => {
+    const semChave = interceptor.intercept(execucao('opcional', { organizacaoId: ORGANIZACAO }), {
+      handle: () => of('ok'),
+    });
+    await expect(lastValueFrom(semChave)).resolves.toBe('ok');
+    expect(() =>
+      interceptor.intercept(execucao('opcional', { chave: 'abc', organizacaoId: ORGANIZACAO }), {
+        handle: () => of('ok'),
+      }),
+    ).toThrow(expect.objectContaining({ codigo: 'IDEMPOTENCIA_CHAVE_INVALIDA' }));
+    let execucoes = 0;
+    const handler = { handle: () => of(`resposta-${String(++execucoes)}`) };
+    await lastValueFrom(interceptor.intercept(execucao('opcional', completo), handler));
+    const repetida = await lastValueFrom(
+      interceptor.intercept(execucao('opcional', completo), handler),
+    );
+    expect(repetida).toBe('resposta-1');
+    expect(cabecalhosResposta['Idempotent-Replayed']).toBe('true');
   });
 
   it('exige chave UUID e organizacao', () => {
@@ -160,5 +199,27 @@ describe('InterceptorIdempotencia', () => {
 
     const nova = interceptor.intercept(execucao('criar', completo), { handle: () => of('ok') });
     await expect(lastValueFrom(nova)).resolves.toBe('ok');
+  });
+
+  it('com escopoParametro escopa a chave pelo parâmetro da rota, sem organização no contexto', async () => {
+    const handler = { handle: () => of({ id: 'ajuste-1' }) };
+    expect(() => interceptor.intercept(execucao('plataforma', { chave: CHAVE }), handler)).toThrow(
+      expect.objectContaining({ codigo: 'IDEMPOTENCIA_ESCOPO_INVALIDO' }),
+    );
+    expect(() =>
+      interceptor.intercept(
+        execucao('plataforma', { chave: CHAVE, params: { organizacaoId: 'nao-uuid' } }),
+        handler,
+      ),
+    ).toThrow(expect.objectContaining({ codigo: 'IDEMPOTENCIA_ESCOPO_INVALIDO' }));
+
+    const comEscopo = { chave: CHAVE, params: { organizacaoId: ORGANIZACAO.toUpperCase() } };
+    await lastValueFrom(interceptor.intercept(execucao('plataforma', comEscopo), handler));
+    const repetida = await lastValueFrom(
+      interceptor.intercept(execucao('plataforma', comEscopo), handler),
+    );
+    expect(repetida).toEqual({ id: 'ajuste-1' });
+    const [registro] = repositorio.registros.values();
+    expect(registro).toMatchObject({ organizacaoId: ORGANIZACAO });
   });
 });

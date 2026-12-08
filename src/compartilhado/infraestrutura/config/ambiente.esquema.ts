@@ -20,6 +20,7 @@ const PADROES_GERAIS: Readonly<Record<string, string>> = {
   LIMITE_AUTENTICACAO_POR_MINUTO: '10',
   LIMITE_FINANCEIRO_POR_MINUTO: '30',
   LIMITE_API_PUBLICA_POR_MINUTO: '120',
+  LIMITE_META_POR_MINUTO: '10',
   SMTP_SEGURO: 'false',
   S3_REGIAO: 'us-east-1',
   S3_FORCAR_CAMINHO: 'true',
@@ -70,6 +71,53 @@ const PADROES_GERAIS: Readonly<Record<string, string>> = {
   MERCADO_PAGO_TIMEOUT_MS: '10000',
   PAGAMENTOS_VARREDURA_INTERVALO_SEGUNDOS: '120',
   CARTEIRA_EXPORTACAO_MAXIMO_LINHAS: '50000',
+  // Pedidos de número (spec 006).
+  PEDIDOS_JANELA_SEGUNDOS: '1200',
+  PEDIDOS_TENTATIVAS_BRONZE: '1',
+  PEDIDOS_TENTATIVAS_SILVER: '2',
+  PEDIDOS_TENTATIVAS_GOLD: '3',
+  PEDIDOS_LIMITE_EM_ANDAMENTO: '30',
+  PEDIDOS_ORCAMENTO_OBTER_NUMERO_MS: '10000',
+  PEDIDOS_TEMPO_MINIMO_TENTATIVA_SEGUNDOS: '120',
+  PEDIDOS_NOVO_SMS_INTERVALO_SEGUNDOS: '60',
+  PEDIDOS_RETENCAO_CODIGO_DIAS: '30',
+  PEDIDOS_VARREDURA_INTERVALO_SEGUNDOS: '60',
+  // Integração com a Meta (spec 007). Sem as credenciais, o recurso fica desativado (DP-11).
+  META_GRAPH_VERSAO: 'v27.0',
+  META_GRAPH_URL_BASE: 'https://graph.facebook.com',
+  META_EMBEDDED_SIGNUP_VERSAO: 'v4',
+  META_HTTP_TEMPO_LIMITE_MS: '10000',
+  META_SINCRONIZACAO_INTERVALO_MS: '21600000',
+  META_SINCRONIZACAO_INTERVALO_MINIMO_MS: '60000',
+  META_ATIVACAO_TENTATIVAS: '5',
+  META_ATIVACAO_VARREDURA_MS: '60000',
+  META_ATIVACAO_PRAZO_MAXIMO_MS: '86400000',
+  // Landings de verificação (spec 008; DP-05, DP-22).
+  LANDING_URL_PROTOCOLO: 'https',
+  LANDING_PREVIA_VALIDADE_SEGUNDOS: '1800',
+  LANDING_AVISO_ANTECEDENCIA_MS: '21600000',
+  LANDING_RENOVACAO_JANELA_DIAS: '7',
+  LANDING_RETENCAO_DIAS: '30',
+  LANDING_VARREDURA_MS: '300000',
+  LANDING_MAXIMO_POR_ORGANIZACAO: '20',
+  LIMITE_LANDING_IMAGENS_POR_MINUTO: '30',
+  LIMITE_LANDING_PUBLICA_POR_MINUTO: '120',
+  IMAGEM_TAMANHO_MAXIMO_BYTES: '5242880',
+  IMAGEM_DIMENSAO_MAXIMA_PIXELS: '4000',
+  // API pública e webhooks de saída (spec 009; DP-22).
+  API_CHAVES_MAXIMO_POR_ORGANIZACAO: '20',
+  LIMITE_API_PUBLICA_FALHAS_POR_MINUTO: '30',
+  WEBHOOKS_MAXIMO_POR_ORGANIZACAO: '10',
+  WEBHOOKS_TEMPO_LIMITE_MS: '10000',
+  WEBHOOKS_TENTATIVAS: '8',
+  WEBHOOKS_ATRASO_INICIAL_MS: '30000',
+  WEBHOOKS_FALHAS_PARA_DESATIVAR: '10',
+  WEBHOOKS_RETENCAO_DIAS: '30',
+  WEBHOOKS_CONCORRENCIA: '10',
+  WEBHOOKS_PERMITIR_REDE_PRIVADA: 'false',
+  // Administração da plataforma (spec 010; RNF03, RF26).
+  LIMITE_PLATAFORMA_POR_MINUTO: '60',
+  PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS: '1000000',
 };
 
 /**
@@ -105,6 +153,10 @@ const PADROES_LOCAIS: Readonly<Record<string, string>> = {
   PAGAMENTOS_ADAPTADOR: 'simulado',
   TERMOS_VERSAO_ATUAL: '2026-12-03',
   TERMOS_URL: 'http://localhost:5180/termos',
+  // Landings (spec 008): navegadores resolvem `*.localhost` para o próprio computador.
+  LANDING_DOMINIO_BASE: 'lp.localhost',
+  LANDING_URL_PROTOCOLO: 'http',
+  LANDING_URL_PORTA: '3333',
 };
 
 const inteiroPositivo = z.coerce.number().int().positive();
@@ -127,6 +179,15 @@ const expiracaoPix = z.string().refine((valor) => {
     segundos <= PIX_EXPIRACAO_MAXIMA_SEGUNDOS
   );
 });
+
+/** Nome de domínio em minúsculas, com pelo menos dois rótulos (ex.: `lp.cronn.dev`). */
+const dominioLanding = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    /^(?=.{4,200}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/,
+  );
 
 const chaveMestra = z.base64().refine((valor) => Buffer.from(valor, 'base64').length === 32, {
   error: 'precisa ter 32 bytes em base64',
@@ -154,6 +215,10 @@ export const esquemaAmbiente = z
     LIMITE_AUTENTICACAO_POR_MINUTO: inteiroPositivo,
     LIMITE_FINANCEIRO_POR_MINUTO: inteiroPositivo,
     LIMITE_API_PUBLICA_POR_MINUTO: inteiroPositivo,
+    LIMITE_META_POR_MINUTO: inteiroPositivo,
+    LIMITE_LANDING_IMAGENS_POR_MINUTO: inteiroPositivo,
+    LIMITE_LANDING_PUBLICA_POR_MINUTO: inteiroPositivo,
+    LIMITE_PLATAFORMA_POR_MINUTO: inteiroPositivo,
 
     EMAIL_ADAPTADOR: z.enum(['smtp', 'ses']),
     EMAIL_REMETENTE: z.string().min(3),
@@ -242,6 +307,62 @@ export const esquemaAmbiente = z
     TERMOS_VERSAO_ATUAL: z.string().trim().min(1).max(50),
     TERMOS_URL: urlHttp,
     CARTEIRA_EXPORTACAO_MAXIMO_LINHAS: inteiroPositivo,
+
+    PEDIDOS_JANELA_SEGUNDOS: inteiroPositivo,
+    PEDIDOS_TENTATIVAS_BRONZE: inteiroPositivo,
+    PEDIDOS_TENTATIVAS_SILVER: inteiroPositivo,
+    PEDIDOS_TENTATIVAS_GOLD: inteiroPositivo,
+    PEDIDOS_LIMITE_EM_ANDAMENTO: inteiroPositivo,
+    PEDIDOS_ORCAMENTO_OBTER_NUMERO_MS: inteiroPositivo,
+    PEDIDOS_TEMPO_MINIMO_TENTATIVA_SEGUNDOS: inteiroPositivo,
+    PEDIDOS_NOVO_SMS_INTERVALO_SEGUNDOS: inteiroPositivo,
+    PEDIDOS_RETENCAO_CODIGO_DIAS: inteiroPositivo,
+    PEDIDOS_VARREDURA_INTERVALO_SEGUNDOS: inteiroPositivo,
+
+    META_APP_ID: z
+      .string()
+      .regex(/^\d{1,32}$/)
+      .optional(),
+    META_APP_SECRET: z.string().min(1).optional(),
+    META_CONFIG_ID: z
+      .string()
+      .regex(/^\d{1,32}$/)
+      .optional(),
+    META_WEBHOOK_TOKEN_VERIFICACAO: z.string().min(16).optional(),
+    META_GRAPH_VERSAO: z.string().regex(/^v\d{1,3}\.\d$/),
+    META_GRAPH_URL_BASE: urlHttp,
+    META_EMBEDDED_SIGNUP_VERSAO: z.enum(['v4', 'v5']),
+    META_HTTP_TEMPO_LIMITE_MS: inteiroPositivo,
+    META_SINCRONIZACAO_INTERVALO_MS: inteiroPositivo,
+    META_SINCRONIZACAO_INTERVALO_MINIMO_MS: inteiroPositivo,
+    META_ATIVACAO_TENTATIVAS: inteiroPositivo,
+    META_ATIVACAO_VARREDURA_MS: inteiroPositivo,
+    META_ATIVACAO_PRAZO_MAXIMO_MS: inteiroPositivo,
+
+    LANDING_DOMINIO_BASE: dominioLanding,
+    LANDING_URL_PROTOCOLO: z.enum(['http', 'https']),
+    LANDING_URL_PORTA: z.coerce.number().int().min(1).max(65535).optional(),
+    LANDING_PREVIA_VALIDADE_SEGUNDOS: inteiroPositivo,
+    LANDING_AVISO_ANTECEDENCIA_MS: inteiroPositivo,
+    LANDING_RENOVACAO_JANELA_DIAS: z.coerce.number().int().min(0),
+    LANDING_RETENCAO_DIAS: inteiroPositivo,
+    LANDING_VARREDURA_MS: inteiroPositivo,
+    LANDING_MAXIMO_POR_ORGANIZACAO: inteiroPositivo,
+    IMAGEM_TAMANHO_MAXIMO_BYTES: inteiroPositivo,
+    IMAGEM_DIMENSAO_MAXIMA_PIXELS: inteiroPositivo,
+
+    API_CHAVES_MAXIMO_POR_ORGANIZACAO: inteiroPositivo,
+    LIMITE_API_PUBLICA_FALHAS_POR_MINUTO: inteiroPositivo,
+    WEBHOOKS_MAXIMO_POR_ORGANIZACAO: inteiroPositivo,
+    WEBHOOKS_TEMPO_LIMITE_MS: inteiroPositivo,
+    WEBHOOKS_TENTATIVAS: inteiroPositivo,
+    WEBHOOKS_ATRASO_INICIAL_MS: inteiroPositivo,
+    WEBHOOKS_FALHAS_PARA_DESATIVAR: inteiroPositivo,
+    WEBHOOKS_RETENCAO_DIAS: inteiroPositivo,
+    WEBHOOKS_CONCORRENCIA: inteiroPositivo,
+    WEBHOOKS_PERMITIR_REDE_PRIVADA: z.stringbool(),
+
+    PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS: z.coerce.bigint().positive(),
   })
   .superRefine((ambiente, contexto) => {
     const exigir = (campo: string, condicao: boolean): void => {
@@ -265,6 +386,24 @@ export const esquemaAmbiente = z
     ].filter((valor) => valor !== undefined).length;
     exigir('GOOGLE_OAUTH_CLIENT_ID', credenciaisGoogle === 0 || credenciaisGoogle === 3);
 
+    // Spec 007: as três credenciais da Meta juntas, ou nenhuma (recurso desativado, DP-11);
+    // com credenciais, o token de verificação do webhook é obrigatório.
+    const credenciaisMeta = [
+      ambiente.META_APP_ID,
+      ambiente.META_APP_SECRET,
+      ambiente.META_CONFIG_ID,
+    ].filter((valor) => valor !== undefined).length;
+    exigir('META_APP_ID', credenciaisMeta === 0 || credenciaisMeta === 3);
+    if (credenciaisMeta === 3) {
+      exigir(
+        'META_WEBHOOK_TOKEN_VERIFICACAO',
+        ambiente.META_WEBHOOK_TOKEN_VERIFICACAO !== undefined,
+      );
+    }
+    if (ambiente.NODE_ENV === 'production') {
+      exigir('META_GRAPH_URL_BASE', new URL(ambiente.META_GRAPH_URL_BASE).protocol === 'https:');
+    }
+
     // Spec 004: com o Mercado Pago, URL e credenciais são obrigatórias.
     if (ambiente.PAGAMENTOS_ADAPTADOR === 'mercado-pago') {
       exigir('MERCADO_PAGO_API_URL', ambiente.MERCADO_PAGO_API_URL !== undefined);
@@ -273,7 +412,19 @@ export const esquemaAmbiente = z
       exigir('MERCADO_PAGO_APLICACAO_ID', ambiente.MERCADO_PAGO_APLICACAO_ID !== undefined);
     }
 
+    // Spec 008 (ADR-011 do produto): o domínio das landings é isolado do app e da API; nenhum
+    // dos dois pode ser o domínio base nem ficar debaixo dele (cookie e conteúdo separados).
+    const base = ambiente.LANDING_DOMINIO_BASE;
+    for (const campo of ['APP_URL', 'API_URL'] as const) {
+      const host = new URL(ambiente[campo]).hostname.toLowerCase();
+      exigir('LANDING_DOMINIO_BASE', host !== base && !host.endsWith(`.${base}`));
+    }
+
     if (ambiente.NODE_ENV === 'production') {
+      // Spec 009 (ADR-006): em produção o webhook nunca entrega para rede privada ou local.
+      exigir('WEBHOOKS_PERMITIR_REDE_PRIVADA', !ambiente.WEBHOOKS_PERMITIR_REDE_PRIVADA);
+      // Spec 008: landing só por HTTPS em produção.
+      exigir('LANDING_URL_PROTOCOLO', ambiente.LANDING_URL_PROTOCOLO === 'https');
       // DP-16: produção não sobe com chave de exemplo, e-mail local ou adaptador simulado.
       exigir('CHAVE_MESTRA', ambiente.CHAVE_MESTRA !== CHAVE_MESTRA_LOCAL);
       // Spec 002: Turnstile de verdade, com checagem de hostname; Google só por HTTPS.

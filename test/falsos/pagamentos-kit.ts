@@ -2,6 +2,7 @@ import type { AdaptadorPix } from '../../src/modulos/pagamentos/dominio/recarga.
 import { ConciliarRecargaCasoDeUso } from '../../src/modulos/pagamentos/aplicacao/casos-de-uso/conciliar-recarga.caso-de-uso';
 import { CriarRecargaCasoDeUso } from '../../src/modulos/pagamentos/aplicacao/casos-de-uso/criar-recarga.caso-de-uso';
 import { ListarRecargasCasoDeUso } from '../../src/modulos/pagamentos/aplicacao/casos-de-uso/listar-recargas.caso-de-uso';
+import { ResumirRecargasPeriodoCasoDeUso } from '../../src/modulos/pagamentos/aplicacao/casos-de-uso/resumir-recargas-periodo.caso-de-uso';
 import { ObterRecargaCasoDeUso } from '../../src/modulos/pagamentos/aplicacao/casos-de-uso/obter-recarga.caso-de-uso';
 import { ReceberNotificacaoMercadoPagoCasoDeUso } from '../../src/modulos/pagamentos/aplicacao/casos-de-uso/receber-notificacao-mercado-pago.caso-de-uso';
 import { RecuperarCobrancaCasoDeUso } from '../../src/modulos/pagamentos/aplicacao/casos-de-uso/recuperar-cobranca.caso-de-uso';
@@ -68,6 +69,7 @@ export function montarPagamentos(adaptador: AdaptadorPix = 'MERCADO_PAGO') {
     ),
     obter: new ObterRecargaCasoDeUso(recargas),
     listar: new ListarRecargasCasoDeUso(recargas),
+    resumir: new ResumirRecargasPeriodoCasoDeUso(recargas),
     receber: new ReceberNotificacaoMercadoPagoCasoDeUso(validador, fila, opcoes, relogio),
     conciliar: new ConciliarRecargaCasoDeUso(
       gateway,

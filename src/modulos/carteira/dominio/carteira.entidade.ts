@@ -194,7 +194,10 @@ export class Carteira {
     return this.novos(contexto, { tipo: 'RESERVA', ...entrada }, { tipo: 'CAPTURA', ...entrada });
   }
 
-  /** RF10 (ADR-006): um estorno por referência, até o valor capturado. */
+  /**
+   * RF10 (ADR-006) com a spec 010 (ADR-004): um ou vários estornos por referência, que somam no
+   * máximo o valor capturado. Sem valor, estorna tudo o que ainda resta.
+   */
   estornar(
     entrada: { referencia: ReferenciaLancamento; valor?: Dinheiro; motivo: string },
     daReferencia: readonly Lancamento[],
@@ -204,13 +207,13 @@ export class Carteira {
     this.exigirDaCarteira(daReferencia);
     const situacao = situacaoDaReserva(daReferencia);
     if (situacao.estado !== 'CAPTURADA') throw CarteiraErros.reservaInexistente();
-    if (daReferencia.some((lancamento) => lancamento.tipo === 'ESTORNO')) {
-      throw CarteiraErros.estornoJaRealizado();
-    }
-    const capturado = situacao.captura.valor;
-    const valor = entrada.valor ?? capturado;
+    const estornado = daReferencia
+      .filter((lancamento) => lancamento.tipo === 'ESTORNO')
+      .reduce((soma, lancamento) => soma.somar(lancamento.valor), Dinheiro.zero());
+    const restante = situacao.captura.valor.subtrair(estornado);
+    const valor = entrada.valor ?? restante;
     exigirPositivo(valor);
-    if (valor.ehMaiorQue(capturado)) throw CarteiraErros.estornoAcimaDoCapturado(capturado);
+    if (valor.ehMaiorQue(restante)) throw CarteiraErros.estornoAcimaDoCapturado(restante);
     return this.novos(contexto, {
       tipo: 'ESTORNO',
       valor,

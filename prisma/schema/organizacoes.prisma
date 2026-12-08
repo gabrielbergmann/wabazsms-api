@@ -8,19 +8,30 @@ model Organizacao {
   emailContato       String            @map("email_contato")
   telefone           String?
   status             StatusOrganizacao
+  /// Bloqueio pela plataforma (spec 010, RF19): data e motivo; nulos quando `ATIVA`.
+  bloqueadaEm        DateTime?         @map("bloqueada_em") @db.Timestamptz(3)
+  bloqueioMotivo     String?           @map("bloqueio_motivo")
   criadaPorUsuarioId String            @map("criada_por_usuario_id") @db.Uuid
   criadoEm           DateTime          @map("criado_em") @db.Timestamptz(3)
   atualizadoEm       DateTime          @map("atualizado_em") @db.Timestamptz(3)
 
-  criadaPor    Usuario        @relation(fields: [criadaPorUsuarioId], references: [id])
-  membros      Membro[]
-  convites     Convite[]
-  notificacoes Notificacao[]
-  carteira     Carteira?
-  termos       TermosAceite[]
-  recargas     Recarga[]
+  criadaPor     Usuario        @relation(fields: [criadaPorUsuarioId], references: [id])
+  membros       Membro[]
+  convites      Convite[]
+  notificacoes  Notificacao[]
+  carteira      Carteira?
+  termos        TermosAceite[]
+  recargas      Recarga[]
+  pedidos       Pedido[]
+  bmsMeta       BmMeta[]
+  wabasMeta     WabaMeta[]
+  ativacoesWaba AtivacaoWaba[]
+  landings      Landing[]
+  chavesApi     ChaveApi[]
+  webhooksSaida WebhookSaida[]
 
   @@index([criadaPorUsuarioId], map: "organizacoes_criada_por_idx")
+  @@index([criadoEm(sort: Desc)], map: "organizacoes_criado_idx")
   @@map("organizacoes")
 }
 

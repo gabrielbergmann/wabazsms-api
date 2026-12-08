@@ -138,6 +138,23 @@ describe('Organizacao.editar e Telefone', () => {
       agora: AGORA,
     });
 
+  it('bloqueia e desbloqueia pela plataforma; repetir não muda nada (spec 010)', () => {
+    const alvo = organizacao();
+    expect(alvo.desbloquear(depois(1))).toBe(false);
+    expect(alvo.bloquear('Fraude confirmada no cadastro', depois(1))).toBe(true);
+    expect(alvo.bloquear('Outro motivo qualquer', depois(2))).toBe(false);
+    expect(alvo.status).toBe('BLOQUEADA');
+    expect(alvo.bloqueadaEm).toEqual(depois(1));
+    expect(alvo.bloqueioMotivo).toBe('Fraude confirmada no cadastro');
+    expect(alvo.desbloquear(depois(3))).toBe(true);
+    expect(alvo.paraProps()).toMatchObject({
+      status: 'ATIVA',
+      bloqueadaEm: null,
+      bloqueioMotivo: null,
+      atualizadoEm: depois(3),
+    });
+  });
+
   it('grava só os campos enviados e devolve os que mudaram', () => {
     const alvo = organizacao();
     expect(alvo.editar({ telefone: '+5511988887777' }, depois(1))).toEqual(['telefone']);

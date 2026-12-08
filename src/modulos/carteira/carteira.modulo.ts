@@ -11,10 +11,12 @@ import { CreditarCasoDeUso } from './aplicacao/casos-de-uso/creditar.caso-de-uso
 import { EstornarCapturaCasoDeUso } from './aplicacao/casos-de-uso/estornar-captura.caso-de-uso';
 import { ExportarExtratoCsvCasoDeUso } from './aplicacao/casos-de-uso/exportar-extrato-csv.caso-de-uso';
 import { LiberarReservaCasoDeUso } from './aplicacao/casos-de-uso/liberar-reserva.caso-de-uso';
+import { ListarLancamentosDaReferenciaCasoDeUso } from './aplicacao/casos-de-uso/listar-lancamentos-da-referencia.caso-de-uso';
 import { ListarLancamentosCasoDeUso } from './aplicacao/casos-de-uso/listar-lancamentos.caso-de-uso';
 import { MovimentacaoCarteira } from './aplicacao/casos-de-uso/movimentacao-carteira';
 import { ObterCarteiraCasoDeUso } from './aplicacao/casos-de-uso/obter-carteira.caso-de-uso';
 import { ReservarSaldoCasoDeUso } from './aplicacao/casos-de-uso/reservar-saldo.caso-de-uso';
+import { ResumirFinanceiroPeriodoCasoDeUso } from './aplicacao/casos-de-uso/resumir-financeiro-periodo.caso-de-uso';
 import { OPCOES_CARTEIRA, type OpcoesCarteira } from './aplicacao/opcoes-carteira';
 import { CARTEIRA_REPOSITORIO } from './aplicacao/portas/carteira.repositorio';
 import { LANCAMENTO_REPOSITORIO } from './aplicacao/portas/lancamento.repositorio';
@@ -57,6 +59,8 @@ function opcoesCarteira(config: Config): OpcoesCarteira {
     ...CASOS_DE_USO_DINHEIRO,
     ObterCarteiraCasoDeUso,
     ListarLancamentosCasoDeUso,
+    ListarLancamentosDaReferenciaCasoDeUso,
+    ResumirFinanceiroPeriodoCasoDeUso,
     ExportarExtratoCsvCasoDeUso,
     AceitarTermosCasoDeUso,
     ConsultarAceiteTermosCasoDeUso,
@@ -65,6 +69,13 @@ function opcoesCarteira(config: Config): OpcoesCarteira {
     { provide: LANCAMENTO_REPOSITORIO, useClass: LancamentoRepositorioPrisma },
     { provide: TERMOS_ACEITE_REPOSITORIO, useClass: TermosAceiteRepositorioPrisma },
   ],
-  exports: [...CASOS_DE_USO_DINHEIRO, ConsultarAceiteTermosCasoDeUso],
+  exports: [
+    ...CASOS_DE_USO_DINHEIRO,
+    ConsultarAceiteTermosCasoDeUso,
+    // Consultas da plataforma (spec 010).
+    ListarLancamentosCasoDeUso,
+    ListarLancamentosDaReferenciaCasoDeUso,
+    ResumirFinanceiroPeriodoCasoDeUso,
+  ],
 })
 export class CarteiraModulo {}

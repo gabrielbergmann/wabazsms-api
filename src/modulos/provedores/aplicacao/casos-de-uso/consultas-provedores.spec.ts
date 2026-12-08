@@ -72,6 +72,7 @@ describe('consultas do módulo provedores (contratos da 006 e da 010)', () => {
       de,
       ate: AGORA,
       organizacaoId: 'org-1',
+      pedidoId: 'pedido-1',
     });
     expect(amb.tentativas.ultimoFiltro).toEqual({
       pagina: 1,
@@ -81,6 +82,7 @@ describe('consultas do módulo provedores (contratos da 006 e da 010)', () => {
       de,
       ate: AGORA,
       organizacaoId: 'org-1',
+      pedidoId: 'pedido-1',
     });
     expect(pagina.total).toBe(2);
     const item = pagina.itens.find((linha) => linha.id === 'tent-1');
@@ -186,7 +188,9 @@ describe('consultas do módulo provedores (contratos da 006 e da 010)', () => {
       saldo: null,
     });
     expect(chipsms).toMatchObject({ retiradoAte: null, motivoRetirada: null, oferta: null });
+    expect(svn?.id).toBe('prov-svn');
     expect(onlinesim).toMatchObject({
+      id: null,
       configurado: false,
       ativo: false,
       prioridade: 40,
@@ -195,6 +199,106 @@ describe('consultas do módulo provedores (contratos da 006 e da 010)', () => {
       configuracao: { protocolo: 'ONLINESIM' },
       taxaEntrega: { percentual: 70, origem: 'PADRAO' },
       ultimos7Dias: { tentativas: 0, comCodigo: 0, custoSemCodigoBrlCentavos: 0 },
+    });
+  });
+
+  describe('plataforma (spec 010)', () => {
+    it('SolicitarAtualizacaoSaldo enfileira só para provedor com credencial', async () => {
+      expect(await amb.solicitarSaldo.executar({ codigo: 'SMS24H' })).toEqual({
+        codigo: 'SMS24H',
+        solicitadoEm: AGORA,
+      });
+      expect(amb.agendadorSaldo.solicitados).toEqual(['SMS24H']);
+      await expect(amb.solicitarSaldo.executar({ codigo: 'ONLINESIM' })).rejects.toMatchObject({
+        codigo: 'PROVEDORES_CREDENCIAL_AUSENTE',
+      });
+      await amb.provedores.salvar(provedor('SVN', { credencialCifrada: null }));
+      await expect(amb.solicitarSaldo.executar({ codigo: 'SVN' })).rejects.toMatchObject({
+        codigo: 'PROVEDORES_CREDENCIAL_AUSENTE',
+      });
+      await expect(amb.solicitarSaldo.executar({ codigo: 'NAO_EXISTE' })).rejects.toMatchObject({
+        codigo: 'PROVEDORES_PROVEDOR_NAO_ENCONTRADO',
+      });
+      expect(amb.agendadorSaldo.solicitados).toHaveLength(1);
+    });
+
+    it('ResumirProvedoresPeriodo calcula taxa em bps, tempo médio e custo', async () => {
+      await amb.provedores.salvar(provedor('SVN'));
+      await amb.tentativas.inserir(
+        tentativa({
+          id: 'tent-2',
+          codigoRecebidoEm: new Date(AGORA.getTime() + 30_000),
+          custoAdicionalBrlCentavos: 50n,
+        }),
+      );
+      await amb.tentativas.inserir(
+        tentativa({ id: 'tent-fora', criadoEm: new Date(AGORA.getTime() + 3_600_000) }),
+      );
+      const resumo = await amb.resumirProvedores.executar({
+        inicio: new Date(AGORA.getTime() - 1000),
+        fim: new Date(AGORA.getTime() + 1000),
+      });
+      expect(resumo.map((item) => item.codigo)).toEqual(['SMS24H', 'SVN']);
+      const [sms24h, svn] = resumo;
+      expect(sms24h).toMatchObject({
+        id: 'prov-sms24h',
+        tentativas: 2,
+        sucessos: 2,
+        taxaEntregaBps: 10_000,
+      });
+      expect(sms24h?.custo.centavos).toBe(650n);
+      expect(svn).toMatchObject({
+        tentativas: 0,
+        sucessos: 0,
+        taxaEntregaBps: 0,
+        tempoMedioAteCodigoSegundos: null,
+      });
+      expect(svn?.custo.centavos).toBe(0n);
+    });
+
+    it('ResumirProvedoresPeriodo arredonda a taxa e o tempo para baixo', async () => {
+      amb.tentativas.linhas.clear();
+      const base = { codigoRecebidoEm: null };
+      await amb.tentativas.inserir(tentativa({ id: 'a', ...base }));
+      await amb.tentativas.inserir(tentativa({ id: 'b', ...base }));
+      await amb.tentativas.inserir(
+        tentativa({ id: 'c', codigoRecebidoEm: new Date(AGORA.getTime() + 45_500) }),
+      );
+      const [sms24h] = await amb.resumirProvedores.executar({
+        inicio: AGORA,
+        fim: new Date(AGORA.getTime() + 1),
+      });
+      expect(sms24h).toMatchObject({
+        tentativas: 3,
+        sucessos: 1,
+        taxaEntregaBps: 3333,
+        tempoMedioAteCodigoSegundos: 45,
+      });
+    });
+
+    it('ResumirTentativasPorPedidos traz quantidade, custo e o provedor da última', async () => {
+      await amb.tentativas.inserir(
+        tentativa({ id: 'tent-sem-numero', ordem: 3, numeroObtidoEm: null }),
+      );
+      const resumo = await amb.resumirPorPedidos.executar({
+        pedidoIds: ['pedido-1', 'pedido-2', 'pedido-1'],
+      });
+      expect(resumo.get('pedido-1')).toEqual({
+        tentativas: 3,
+        custoBrlCentavos: 600n,
+        provedorFinal: { id: 'prov-sms24h', codigo: 'SMS24H', nome: 'sms24h' },
+      });
+      expect(resumo.get('pedido-2')).toEqual({
+        tentativas: 0,
+        custoBrlCentavos: 0n,
+        provedorFinal: null,
+      });
+      expect((await amb.resumirPorPedidos.executar({ pedidoIds: [] })).size).toBe(0);
+      await expect(
+        amb.resumirPorPedidos.executar({
+          pedidoIds: Array.from({ length: 101 }, (_, i) => String(i)),
+        }),
+      ).rejects.toMatchObject({ codigo: 'VALIDACAO_ENTRADA_INVALIDA' });
     });
   });
 });

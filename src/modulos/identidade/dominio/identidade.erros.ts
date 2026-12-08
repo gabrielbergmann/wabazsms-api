@@ -112,6 +112,15 @@ export const IdentidadeErros = {
       mensagemUsuario:
         'Você já pediu vários e-mails de confirmação nesta hora. Aguarde um pouco e confira também a caixa de spam.',
     }),
+  /** Spec 010 (RF18): a plataforma não bloqueia o próprio autor nem outro perfil de plataforma. */
+  usuarioProtegido: (motivo: 'PROPRIO_AUTOR' | 'PERFIL_PLATAFORMA'): ErroDominio =>
+    new ErroDominio({
+      codigo: 'PLATAFORMA_USUARIO_PROTEGIDO',
+      tipo: 'REGRA_NEGOCIO',
+      mensagemUsuario:
+        'Não é possível bloquear a própria conta nem a de outra pessoa da equipe do WabazSMS.',
+      contexto: { motivo },
+    }),
   usuarioNaoEncontrado: (): ErroDominio =>
     new ErroDominio({
       codigo: 'IDENTIDADE_USUARIO_NAO_ENCONTRADO',

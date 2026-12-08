@@ -1,0 +1,165 @@
+// Módulo meta (spec 007): BMs conectadas pelo Embedded Signup, WABAs, números sincronizados e
+// a ativação do número do pedido na WABA. Token e PIN cifrados (AES-256-GCM, RNF04).
+// À mão na migração `meta_waba`: o CHECK das tentativas por etapa.
+
+/// BM (portfólio) conectada pela organização. Um token por BM, trocado a cada nova sessão do
+/// Embedded Signup (ADR-002).
+model BmMeta {
+  id                        String       @id @db.Uuid
+  organizacaoId             String       @map("organizacao_id") @db.Uuid
+  metaBmId                  String       @map("meta_bm_id")
+  nome                      String?
+  status                    StatusBmMeta
+  tokenCifrado              String       @map("token_cifrado")
+  limiteMensagens           String?      @map("limite_mensagens")
+  maxNumeros                Int?         @map("max_numeros")
+  motivoReautorizacao       String?      @map("motivo_reautorizacao")
+  conectadaEm               DateTime     @map("conectada_em") @db.Timestamptz(3)
+  conectadaPorUsuarioId     String       @map("conectada_por_usuario_id") @db.Uuid
+  reautorizadaEm            DateTime?    @map("reautorizada_em") @db.Timestamptz(3)
+  ultimaSincronizacaoEm     DateTime?    @map("ultima_sincronizacao_em") @db.Timestamptz(3)
+  sincronizacaoSolicitadaEm DateTime?    @map("sincronizacao_solicitada_em") @db.Timestamptz(3)
+  erroSincronizacao         String?      @map("erro_sincronizacao")
+  criadoEm                  DateTime     @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm              DateTime     @map("atualizado_em") @db.Timestamptz(3)
+
+  organizacao  Organizacao @relation(fields: [organizacaoId], references: [id])
+  conectadaPor Usuario     @relation(fields: [conectadaPorUsuarioId], references: [id])
+  wabas        WabaMeta[]
+
+  @@unique([organizacaoId, metaBmId], map: "meta_bms_organizacao_meta_bm_uq")
+  @@index([status], map: "meta_bms_status_idx")
+  @@map("meta_bms")
+}
+
+/// WABA da BM. A mesma WABA da Meta pode estar em mais de uma organização (RF28).
+model WabaMeta {
+  id                  String            @id @db.Uuid
+  organizacaoId       String            @map("organizacao_id") @db.Uuid
+  bmId                String            @map("bm_id") @db.Uuid
+  metaWabaId          String            @map("meta_waba_id")
+  nome                String?
+  saude               String?
+  situacaoConta       SituacaoContaMeta @map("situacao_conta")
+  limiteMensagens     String?           @map("limite_mensagens")
+  ultimoAlertaTipo    String?           @map("ultimo_alerta_tipo")
+  ultimoAlertaEm      DateTime?         @map("ultimo_alerta_em") @db.Timestamptz(3)
+  webhooksAssinadosEm DateTime?         @map("webhooks_assinados_em") @db.Timestamptz(3)
+  sincronizadaEm      DateTime?         @map("sincronizada_em") @db.Timestamptz(3)
+  criadoEm            DateTime          @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm        DateTime          @map("atualizado_em") @db.Timestamptz(3)
+
+  organizacao Organizacao      @relation(fields: [organizacaoId], references: [id])
+  bm          BmMeta           @relation(fields: [bmId], references: [id], onDelete: Cascade)
+  numeros     NumeroWabaMeta[]
+  ativacoes   AtivacaoWaba[]
+
+  @@unique([organizacaoId, metaWabaId], map: "meta_wabas_organizacao_meta_waba_uq")
+  @@index([metaWabaId], map: "meta_wabas_meta_waba_idx")
+  @@index([bmId], map: "meta_wabas_bm_idx")
+  @@map("meta_wabas")
+}
+
+/// Número de telefone da WABA, como a Meta o descreve (textos preservados).
+model NumeroWabaMeta {
+  id                String   @id @db.Uuid
+  organizacaoId     String   @map("organizacao_id") @db.Uuid
+  wabaId            String   @map("waba_id") @db.Uuid
+  metaNumeroId      String   @map("meta_numero_id")
+  waacId            String?  @map("waac_id")
+  numeroExibicao    String   @map("numero_exibicao")
+  nomeVerificado    String?  @map("nome_verificado")
+  statusNome        String?  @map("status_nome")
+  nomeSolicitado    String?  @map("nome_solicitado")
+  decisaoNome       String?  @map("decisao_nome")
+  motivoRecusaNome  String?  @map("motivo_recusa_nome")
+  statusVerificacao String?  @map("status_verificacao")
+  status            String?
+  qualidade         String?
+  plataforma        String?
+  vazao             String?
+  saude             String?
+  limiteMensagens   String?  @map("limite_mensagens")
+  sincronizadoEm    DateTime @map("sincronizado_em") @db.Timestamptz(3)
+
+  waba WabaMeta @relation(fields: [wabaId], references: [id], onDelete: Cascade)
+
+  @@unique([organizacaoId, metaNumeroId], map: "meta_numeros_organizacao_meta_numero_uq")
+  @@index([wabaId], map: "meta_numeros_waba_idx")
+  @@map("meta_numeros")
+}
+
+/// Ativação do número do pedido na WABA (máquina de estados, ADR-004). Nasce na transação
+/// do pedido; o PIN é gravado cifrado antes do registro (ADR-006).
+model AtivacaoWaba {
+  id                 String             @id @db.Uuid
+  organizacaoId      String             @map("organizacao_id") @db.Uuid
+  pedidoId           String             @unique(map: "ativacoes_waba_pedido_uq") @map("pedido_id") @db.Uuid
+  wabaId             String?            @map("waba_id") @db.Uuid
+  metaWabaId         String             @map("meta_waba_id")
+  nomeExibicao       String             @map("nome_exibicao")
+  numeroTelefone     String?            @map("numero_telefone")
+  metaNumeroId       String?            @map("meta_numero_id")
+  etapa              EtapaAtivacaoWaba
+  status             StatusAtivacaoWaba
+  etapaEmExecucao    Boolean            @default(false) @map("etapa_em_execucao")
+  pinCifrado         String?            @map("pin_cifrado")
+  erroCodigo         String?            @map("erro_codigo")
+  erroMensagem       String?            @map("erro_mensagem")
+  erroMetaCodigo     Int?               @map("erro_meta_codigo")
+  tentativasEtapa    Int                @default(0) @map("tentativas_etapa")
+  numeroAdicionadoEm DateTime?          @map("numero_adicionado_em") @db.Timestamptz(3)
+  codigoSolicitadoEm DateTime?          @map("codigo_solicitado_em") @db.Timestamptz(3)
+  codigoRecebidoEm   DateTime?          @map("codigo_recebido_em") @db.Timestamptz(3)
+  codigoConfirmadoEm DateTime?          @map("codigo_confirmado_em") @db.Timestamptz(3)
+  registradoEm       DateTime?          @map("registrado_em") @db.Timestamptz(3)
+  falhouEm           DateTime?          @map("falhou_em") @db.Timestamptz(3)
+  criadoPorUsuarioId String             @map("criado_por_usuario_id") @db.Uuid
+  criadoEm           DateTime           @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm       DateTime           @map("atualizado_em") @db.Timestamptz(3)
+
+  organizacao Organizacao @relation(fields: [organizacaoId], references: [id])
+  pedido      Pedido      @relation(fields: [pedidoId], references: [id])
+  waba        WabaMeta?   @relation(fields: [wabaId], references: [id], onDelete: SetNull)
+  criadoPor   Usuario     @relation(fields: [criadoPorUsuarioId], references: [id])
+
+  @@index([organizacaoId, status, criadoEm(sort: Desc)], map: "ativacoes_waba_organizacao_status_criado_idx")
+  @@index([status, atualizadoEm], map: "ativacoes_waba_status_atualizado_idx")
+  @@index([wabaId, status], map: "ativacoes_waba_waba_status_idx")
+  @@map("ativacoes_waba")
+}
+
+enum StatusBmMeta {
+  CONECTADA
+  EXIGE_REAUTORIZACAO
+
+  @@map("status_bm_meta")
+}
+
+enum SituacaoContaMeta {
+  NORMAL
+  RESTRITA
+  BANIMENTO_AGENDADO
+  BANIDA
+
+  @@map("situacao_conta_meta")
+}
+
+enum EtapaAtivacaoWaba {
+  AGUARDANDO_NUMERO
+  NUMERO_ADICIONADO
+  CODIGO_SOLICITADO
+  CODIGO_RECEBIDO
+  CODIGO_CONFIRMADO
+  REGISTRADO
+
+  @@map("etapa_ativacao_waba")
+}
+
+enum StatusAtivacaoWaba {
+  EM_ANDAMENTO
+  CONCLUIDA
+  FALHOU
+
+  @@map("status_ativacao_waba")
+}

@@ -34,6 +34,30 @@ class ControladorTeste {
   }
 
   @Get()
+  @LimitarRequisicoes('meta')
+  conectarMeta(): void {
+    /* rota de teste */
+  }
+
+  @Get()
+  @LimitarRequisicoes('landingImagens')
+  enviarImagem(): void {
+    /* rota de teste */
+  }
+
+  @Get()
+  @LimitarRequisicoes('landingPublica')
+  landingPublica(): void {
+    /* rota de teste */
+  }
+
+  @Get()
+  @LimitarRequisicoes('plataforma')
+  plataforma(): void {
+    /* rota de teste */
+  }
+
+  @Get()
   livre(): void {
     /* rota de teste */
   }
@@ -54,6 +78,10 @@ const config = new ConfigService<Ambiente, true>({
   LIMITE_AUTENTICACAO_POR_MINUTO: 10,
   LIMITE_FINANCEIRO_POR_MINUTO: 30,
   LIMITE_API_PUBLICA_POR_MINUTO: 120,
+  LIMITE_META_POR_MINUTO: 10,
+  LIMITE_LANDING_IMAGENS_POR_MINUTO: 30,
+  LIMITE_LANDING_PUBLICA_POR_MINUTO: 120,
+  LIMITE_PLATAFORMA_POR_MINUTO: 60,
 });
 
 function execucao(
@@ -86,12 +114,32 @@ describe('InterceptorLimiteRequisicoes', () => {
     await lastValueFrom(
       interceptor.intercept(execucao('publica', { chaveApiId: 'chave-1' }, {}), handler),
     );
+    await lastValueFrom(
+      interceptor.intercept(execucao('conectarMeta', { organizacaoId: 'org-2' }, {}), handler),
+    );
+    await lastValueFrom(
+      interceptor.intercept(execucao('enviarImagem', { organizacaoId: 'org-3' }, {}), handler),
+    );
+    await lastValueFrom(interceptor.intercept(execucao('enviarImagem', {}, {}), handler));
+    await lastValueFrom(
+      interceptor.intercept(execucao('landingPublica', { organizacaoId: 'org-3' }, {}), handler),
+    );
+    await lastValueFrom(
+      interceptor.intercept(execucao('plataforma', { usuarioId: 'u-1' }, {}), handler),
+    );
+    await lastValueFrom(interceptor.intercept(execucao('plataforma', {}, {}), handler));
 
     expect(limitador.chamadas).toEqual([
       { chave: 'autenticacao:ip:10.0.0.1', limite: 10, janelaSegundos: 60 },
       { chave: 'financeiro:org-1', limite: 30, janelaSegundos: 60 },
       { chave: 'financeiro:ip:10.0.0.1', limite: 30, janelaSegundos: 60 },
       { chave: 'apiPublica:chave-1', limite: 120, janelaSegundos: 60 },
+      { chave: 'meta:org-2', limite: 10, janelaSegundos: 60 },
+      { chave: 'landingImagens:org-3', limite: 30, janelaSegundos: 60 },
+      { chave: 'landingImagens:ip:10.0.0.1', limite: 30, janelaSegundos: 60 },
+      { chave: 'landingPublica:ip:10.0.0.1', limite: 120, janelaSegundos: 60 },
+      { chave: 'plataforma:usuario:u-1', limite: 60, janelaSegundos: 60 },
+      { chave: 'plataforma:ip:10.0.0.1', limite: 60, janelaSegundos: 60 },
     ]);
   });
 

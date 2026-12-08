@@ -15,6 +15,7 @@ import type { PixSimuladoPorta } from '../../src/modulos/pagamentos/aplicacao/po
 import type {
   FiltroRecargas,
   RecargaRepositorio,
+  ResumoRecargas,
 } from '../../src/modulos/pagamentos/aplicacao/portas/recarga.repositorio';
 import type { UsuariosPagamentosPorta } from '../../src/modulos/pagamentos/aplicacao/portas/usuarios.porta';
 import type { ValidadorAssinaturaMercadoPagoPorta } from '../../src/modulos/pagamentos/aplicacao/portas/validador-assinatura.porta';
@@ -58,13 +59,31 @@ export class RecargasMemoria implements RecargaRepositorio {
       .filter(
         (recarga) =>
           (filtro.organizacaoId === null || recarga.organizacaoId === filtro.organizacaoId) &&
-          (filtro.status === undefined || recarga.status === filtro.status),
+          (filtro.status === undefined || recarga.status === filtro.status) &&
+          (filtro.inicio === undefined || recarga.paraProps().criadoEm >= filtro.inicio) &&
+          (filtro.fim === undefined || recarga.paraProps().criadoEm < filtro.fim),
       )
       .reverse();
     const inicio = (filtro.pagina - 1) * filtro.tamanho;
     return Promise.resolve({
       itens: filtradas.slice(inicio, inicio + filtro.tamanho).map(copia),
       total: filtradas.length,
+    });
+  }
+
+  resumirConfirmadas(inicio: Date, fim: Date): Promise<ResumoRecargas> {
+    const confirmadas = [...this.linhas.values()]
+      .map((recarga) => recarga.paraProps())
+      .filter(
+        (props) =>
+          props.status === 'CONFIRMADA' &&
+          props.confirmadaEm !== null &&
+          props.confirmadaEm >= inicio &&
+          props.confirmadaEm < fim,
+      );
+    return Promise.resolve({
+      quantidade: confirmadas.length,
+      valorCentavos: confirmadas.reduce((soma, props) => soma + props.valor.centavos, 0n),
     });
   }
 

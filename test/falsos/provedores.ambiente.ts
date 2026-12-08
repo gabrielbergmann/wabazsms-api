@@ -14,6 +14,9 @@ import { DesativarProvedorCasoDeUso } from '../../src/modulos/provedores/aplicac
 import { EncerrarTentativaPeloProvedorCasoDeUso } from '../../src/modulos/provedores/aplicacao/casos-de-uso/encerrar-tentativa-pelo-provedor.caso-de-uso';
 import { GerarTokenWebhookOnlineSimCasoDeUso } from '../../src/modulos/provedores/aplicacao/casos-de-uso/gerar-token-webhook-onlinesim.caso-de-uso';
 import { LimparCodigosAntigosCasoDeUso } from '../../src/modulos/provedores/aplicacao/casos-de-uso/limpar-codigos-antigos.caso-de-uso';
+import { ResumirProvedoresPeriodoCasoDeUso } from '../../src/modulos/provedores/aplicacao/casos-de-uso/resumir-provedores-periodo.caso-de-uso';
+import { ResumirTentativasPorPedidosCasoDeUso } from '../../src/modulos/provedores/aplicacao/casos-de-uso/resumir-tentativas-por-pedidos.caso-de-uso';
+import { SolicitarAtualizacaoSaldoCasoDeUso } from '../../src/modulos/provedores/aplicacao/casos-de-uso/solicitar-atualizacao-saldo.caso-de-uso';
 import { ListarProvedoresCasoDeUso } from '../../src/modulos/provedores/aplicacao/casos-de-uso/listar-provedores.caso-de-uso';
 import { ListarTentativasDoPedidoCasoDeUso } from '../../src/modulos/provedores/aplicacao/casos-de-uso/listar-tentativas-do-pedido.caso-de-uso';
 import { ListarTentativasCasoDeUso } from '../../src/modulos/provedores/aplicacao/casos-de-uso/listar-tentativas.caso-de-uso';
@@ -32,6 +35,7 @@ import type { TokenWebhookPorta } from '../../src/modulos/provedores/aplicacao/p
 import { LeitorCandidatos } from '../../src/modulos/provedores/aplicacao/roteamento/leitor-candidatos';
 import {
   AgendadorMemoria,
+  AgendadorSaldoMemoria,
   AuditoriaMemoria,
   CacheOfertasMemoria,
   CifradorFalso,
@@ -86,6 +90,7 @@ export class AmbienteProvedores {
   readonly cotacoes = new CotacaoRepositorioMemoria();
   readonly cache = new CacheOfertasMemoria();
   readonly agendador = new AgendadorMemoria();
+  readonly agendadorSaldo = new AgendadorSaldoMemoria();
   readonly deduplicador = new DeduplicadorMemoria();
   readonly registro = new RegistroFalso();
   readonly validador = new ValidadorFalso();
@@ -194,6 +199,19 @@ export class AmbienteProvedores {
     this.registro,
   );
   readonly custos = new ConsultarCustosPorPedidosCasoDeUso(this.tentativas);
+  readonly solicitarSaldo = new SolicitarAtualizacaoSaldoCasoDeUso(
+    this.provedores,
+    this.agendadorSaldo,
+    this.relogio,
+  );
+  readonly resumirProvedores = new ResumirProvedoresPeriodoCasoDeUso(
+    this.provedores,
+    this.tentativas,
+  );
+  readonly resumirPorPedidos = new ResumirTentativasPorPedidosCasoDeUso(
+    this.provedores,
+    this.tentativas,
+  );
   readonly listarTentativas = new ListarTentativasCasoDeUso(this.tentativas);
   readonly listarProvedores = new ListarProvedoresCasoDeUso(
     this.provedores,

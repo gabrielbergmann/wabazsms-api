@@ -3,6 +3,7 @@ import type {
   FiltroLancamentos,
   LancamentoRepositorio,
   PaginaLancamentos,
+  SomaLancamentos,
 } from '../../src/modulos/carteira/aplicacao/portas/lancamento.repositorio';
 import type { TermosAceiteRepositorio } from '../../src/modulos/carteira/aplicacao/portas/termos-aceite.repositorio';
 import type { OpcoesCarteira } from '../../src/modulos/carteira/aplicacao/opcoes-carteira';
@@ -24,8 +25,9 @@ export function opcoesCarteira(mudancas: Partial<OpcoesCarteira> = {}): OpcoesCa
 }
 
 /**
- * Livro-caixa em memória com as mesmas regras do banco: único por (tipo, referência) e por
- * (carteira, sequência); a carteira é lida do último lançamento, como no repositório Prisma.
+ * Livro-caixa em memória com as mesmas regras do banco: único por (tipo, referência), menos
+ * `ESTORNO` (spec 010, ADR-004), e por (carteira, sequência); a carteira é lida do último
+ * lançamento, como no repositório Prisma.
  */
 export class LivroCaixaMemoria implements LancamentoRepositorio, CarteiraRepositorio {
   readonly lancamentos: Lancamento[] = [];
@@ -52,7 +54,9 @@ export class LivroCaixaMemoria implements LancamentoRepositorio, CarteiraReposit
       const repetido = this.lancamentos.some((lancamento) => {
         const outro = lancamento.paraProps();
         return (
-          (outro.tipo === props.tipo && ehMesmaReferencia(outro.referencia, props.referencia)) ||
+          (props.tipo !== 'ESTORNO' &&
+            outro.tipo === props.tipo &&
+            ehMesmaReferencia(outro.referencia, props.referencia)) ||
           (outro.carteiraId === props.carteiraId && outro.sequencia === props.sequencia)
         );
       });
@@ -81,6 +85,25 @@ export class LivroCaixaMemoria implements LancamentoRepositorio, CarteiraReposit
 
   contar(filtro: FiltroLancamentos): Promise<number> {
     return Promise.resolve(this.filtrar(filtro).length);
+  }
+
+  somarPeriodo(inicio: Date, fim: Date): Promise<SomaLancamentos[]> {
+    const somas = new Map<string, SomaLancamentos>();
+    for (const lancamento of this.lancamentos) {
+      const props = lancamento.paraProps();
+      if (!['CAPTURA', 'ESTORNO', 'AJUSTE'].includes(props.tipo)) continue;
+      if (props.criadoEm < inicio || props.criadoEm >= fim) continue;
+      const credito = props.efeitoDisponivel.ehPositivo();
+      const chave = `${props.tipo}:${props.referencia.tipo}:${String(credito)}`;
+      const atual = somas.get(chave);
+      somas.set(chave, {
+        tipo: props.tipo,
+        referenciaTipo: props.referencia.tipo,
+        credito,
+        total: atual === undefined ? props.valor : atual.total.somar(props.valor),
+      });
+    }
+    return Promise.resolve([...somas.values()]);
   }
 
   async *percorrerEmLotes(

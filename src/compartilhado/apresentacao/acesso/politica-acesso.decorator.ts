@@ -7,12 +7,13 @@ export const METADADO_EXIGE_CONTA_VERIFICADA = 'wabazsms:exige-conta-verificada'
 /**
  * Política de acesso da rota (spec 002). A guarda global de sessão recusa com 403 a rota sem
  * política (falha fechada). `PERMISSAO` é marcada pelo `@ExigePermissao()` da spec 003, que
- * também exige sessão.
+ * também exige sessão. `CHAVE_API` é marcada pelo `@AutenticacaoChaveApi()` da spec 009: a
+ * rota aceita só a chave de API (nunca o cookie de sessão, RF12), conferida pela guarda própria.
  *
  * Os decorators ficam no compartilhado porque toda apresentação usa (a fronteira de camadas
  * não deixa um módulo importar a apresentação de outro).
  */
-export type PoliticaAcesso = 'PUBLICA' | 'SESSAO' | 'PERMISSAO';
+export type PoliticaAcesso = 'PUBLICA' | 'SESSAO' | 'PERMISSAO' | 'CHAVE_API';
 
 /** Marca a política; uso direto só por decorators de acesso (ex.: `@ExigePermissao`). */
 export const DefinirPoliticaAcesso = (politica: PoliticaAcesso): MethodDecorator & ClassDecorator =>

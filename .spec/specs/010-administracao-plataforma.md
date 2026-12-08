@@ -8,9 +8,9 @@
 |-------|-------|
 | ID | 010 |
 | Slug | `administracao-plataforma` |
-| Status | Rascunho |
+| Status | Concluída |
 | Criada em | 2026-12-03 |
-| Atualizada em | 2026-12-03 |
+| Atualizada em | 2026-12-07 |
 | Responsável | Gabriel (decisões provisórias do agente) |
 
 ## Objetivo
@@ -493,6 +493,54 @@ falsos e provedor Simulado nos testes; nenhum provedor real é chamado).
   (complexidade sem volume que a justifique).
 - **Consequências:** se o RNF02 deixar de ser cumprido com o crescimento, criar spec de
   agregação.
+
+### ADR-008 — Permissões `plataforma:*` no `@ExigePermissao` existente (atende: RF01 a RF03)
+- **Decisão:** em vez de um `@ExigePerfilPlataforma` novo, as rotas usam o `@ExigePermissao` da 003 com `plataforma:ler`, `plataforma:configurar`, `plataforma:financeiro` e `plataforma:moderar`; o Suporte só tem `plataforma:ler`. Sem perfil responde 403 `PLATAFORMA_ACESSO_NEGADO`, Suporte em escrita responde 403 `PLATAFORMA_SOMENTE_LEITURA`, e sem 2FA responde o código que já existe, `ACESSO_SEGUNDO_FATOR_OBRIGATORIO` (a spec citava `IDENTIDADE_SEGUNDO_FATOR_OBRIGATORIO`).
+- **Motivo:** uma guarda só, com a mesma falha fechada da 002 e da 003. Descartado: segunda guarda paralela para perfis de plataforma.
+
+### ADR-009 — Vários estornos por pedido, até o capturado (atende: RF27, RF28)
+- **Decisão:** substitui a regra de um estorno por referência (ADR-004.6 e ADR-006.10 do PRD). O índice único `lancamentos_tipo_referencia_uq` vira parcial (`WHERE "tipo" <> 'ESTORNO'`); `CARTEIRA_ESTORNO_JA_REALIZADO` sai. A linha do pedido é bloqueada (`FOR UPDATE`) e a da carteira também, na mesma transação; o pedido acumula o total estornado. Passar do capturado responde `PLATAFORMA_ESTORNO_INVALIDO` com o máximo; os donos têm a mesma barreira (`PEDIDO_ESTORNO_ACIMA_DO_ESTORNAVEL`, `CARTEIRA_ESTORNO_ACIMA_DO_CAPTURADO`). `valorCentavos` é obrigatório.
+- **Motivo:** o ADR-004 desta spec pede estorno parcial em mais de uma vez. Descartado: manter o índice único total (impede o segundo estorno).
+
+### ADR-010 — Quem grava cada auditoria (atende: RF05)
+- **Decisão:** os módulos donos continuam gravando a própria auditoria (`carteira.ajuste_manual`, `landing.retirada`, bloqueios de usuário e organização); a administração grava as ações `plataforma.*` que não têm dono e `carteira.estorno_manual`. Autor, IP, rastreio e motivo vão em todas.
+- **Motivo:** um registro por ação, sem duplicar. Descartado: a administração auditar tudo de novo.
+
+### ADR-011 — Custo, margem e "em andamento" no painel (atende: RF21, RF29, RF30)
+- **Decisão:** o custo do provedor no período soma as tentativas criadas no período (`custo_brl` mais o custo adicional). O painel conta como em andamento `CRIADO`, `AGUARDANDO_CODIGO` e `CODIGO_RECEBIDO`; o detalhe da organização usa a definição do dono (limite de 30 pedidos: `CRIADO` e `AGUARDANDO_CODIGO`). O painel não tem `saldoBaixo`: traz `saldoCentavos` e `saldoAtualizadoEm`.
+- **Motivo:** o custo existe quando a tentativa é feita; cada número usa a regra do módulo que o define.
+
+### ADR-012 — Períodos e filtros (atende: RF15, RF22, RF24, RF30)
+- **Decisão:** as listagens filtram por dia `AAAA-MM-DD` no fuso de São Paulo; o painel recebe datas ISO em `[de, ate)`, com padrão de 30 dias e máximo de 366. `status` de pedido e `tipo` de lançamento aceitam um valor só; o filtro `provedorId` de pedidos não foi feito.
+- **Motivo:** dia é o que o operador digita; o painel precisa de faixa exata. Valor único evita `transform` no Zod.
+
+### ADR-013 — Faixa de preço de 100 a 100 000 centavos (atende: RF11)
+- **Decisão:** a plataforma usa a mesma faixa que os domínios da 006 e da 008 já validam: de 100 a 100 000 centavos. A spec dizia "1 a 100 000"; 0 e 100 001 continuam recusados.
+- **Motivo:** uma faixa só em todos os módulos. Descartado: baixar o mínimo nos donos sem decisão de produto.
+
+### ADR-014 — Provedor pelo código do catálogo e credenciais sem eco (atende: RF06 a RF09)
+- **Decisão:** o `{id}` do caminho é o código do catálogo, sem diferenciar maiúsculas; a resposta traz `identificador` e `id` (id da linha ou null). O corpo de credenciais é `{ credenciais: { credencial, segredoWebhook? } }`; a resposta só diz `credenciaisConfiguradas`.
+- **Motivo:** provedor ainda não configurado não tem linha, mas precisa ser configurável.
+
+### ADR-015 — Cotação do dólar (atende: RF13, RF14)
+- **Decisão:** entra com até 4 casas e data não futura; sai como o texto de 6 casas do dono, com `origem`. Sem `atualizadaEm` e `atualizadaPor`, que o dono não guarda.
+- **Motivo:** o dono da cotação (005) é a fonte; não criar coluna só para a plataforma.
+
+### ADR-016 — Motivo, ajuste e códigos de erro (atende: RF25, RF26)
+- **Decisão:** motivo ausente responde `VALIDACAO_ENTRADA_INVALIDA`; vazio ou fora de 10 a 500 caracteres responde 400 `PLATAFORMA_MOTIVO_OBRIGATORIO`. Ajuste que negativaria o saldo responde `CARTEIRA_SALDO_INSUFICIENTE` (o `CARTEIRA_AJUSTE_SALDO_NEGATIVO` do dono é traduzido). O teto vem de `PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS` (padrão 1 000 000).
+- **Motivo:** o critério do RF26 usa esses códigos.
+
+### ADR-017 — Bloqueio idempotente, com colunas próprias (atende: RF17 a RF20)
+- **Decisão:** `usuarios` e `organizacoes` ganham data e motivo do bloqueio, com `CHECK`s (os dois juntos, só com o status bloqueado, motivo de 10 a 500). Bloquear o que já está bloqueado não muda nada. As sessões e os desafios de 2FA do usuário são encerrados depois do commit. Organização bloqueada é recusada pela permissão da 003, pela guarda da chave da 009 e pelo host das landings da 008.
+- **Motivo:** o motivo fica junto do dado; nada sai do Redis se a transação falhar.
+
+### ADR-018 — Portas com tipos próprios e teste de contrato (atende: RF06 a RF24)
+- **Decisão:** as portas da administração declaram os próprios tipos e listas de valores; `administracao.contratos.spec.ts` confere essas listas com as dos donos e com os enums do Prisma. Os donos ganharam casos de uso de leitura para a plataforma (listar, obter, resumir por período) e `PedidoResumo.valorCapturado`.
+- **Motivo:** respeita a fronteira de camadas (ADR-001) e quebra o teste se um dono mudar um enum.
+
+### ADR-019 — Formato das respostas e limite de requisições (atende: RF04, RF16, RF21)
+- **Decisão:** no detalhe do pedido, `historicoTentativas` e o booleano `recebeuCodigo`, sem a chave `codigoRecebido`; o detalhe da organização traz até 100 membros mais `totalMembros`, e `bms` e a ativação da WABA vêm null com a Meta desligada. A tag OpenAPI é `plataforma`, em minúsculas. Limite próprio `plataforma` por usuário (`LIMITE_PLATAFORMA_POR_MINUTO`, padrão 60). Migração `20261207220000_administracao` gerada sem banco, com o índice parcial e quatro `CHECK`s à mão; integração escrita e não executada (Docker parado).
+- **Motivo:** nenhum campo que pareça expor o código do SMS; resposta de tamanho fixo.
 
 ## Riscos e trade-offs
 

@@ -8,9 +8,9 @@
 |-------|-------|
 | ID | 009 |
 | Slug | `api-publica-webhooks` |
-| Status | Rascunho |
+| Status | Concluída |
 | Criada em | 2026-12-03 |
-| Atualizada em | 2026-12-03 |
+| Atualizada em | 2026-12-07 |
 | Responsável | Gabriel (decisões provisórias do agente) |
 
 ## Objetivo
@@ -507,6 +507,46 @@ o receptor é um servidor `node:http` local com `WEBHOOKS_PERMITIR_REDE_PRIVADA=
 - **Motivo:** reenvio idêntico e auditável. Descartado: montar o corpo a cada tentativa
   (dados podem ter mudado).
 - **Consequências:** entregas ocupam espaço; a limpeza de 30 dias limita.
+
+### ADR-008 — Portas próprias para os módulos vizinhos, com teste de contrato (atende: RF13, RF14, RF20)
+- **Decisão:** `integracoes` tem portas e adaptadores para pedidos, carteira, organizações, identidade e notificações; os casos de uso públicos só delegam; `integracoes.contratos.spec.ts` confere que as cópias de enums e esquemas seguem iguais às da 006 e da 004.
+- **Motivo:** respeita a fronteira de camadas sem duplicar regra. Descartado: importar o domínio dos outros módulos (proibido pelo ESLint).
+
+### ADR-009 — Política de acesso `CHAVE_API` ligada à guarda (atende: RF05, RF12)
+- **Decisão:** `@AutenticacaoChaveApi()` marca a política `CHAVE_API`, aplica `GuardaChaveApi` (na apresentação), o limite `apiPublica` e o esquema OpenAPI `chaveApi`; a `SessaoGuarda` e a `GuardaOrigem` não atuam nessas rotas; Bearer numa rota do app segue 401 da 002.
+- **Motivo:** a política só existe junto da guarda, então nenhuma rota pública fica aberta. Descartado: guarda de chave global olhando o prefixo da URL.
+
+### ADR-010 — Idempotência opcional no novo SMS (atende: RF14, RF15)
+- **Decisão:** `@Idempotente({ opcional: true })` no `novo-sms`; obrigatória em criar pedido e cancelar.
+- **Motivo:** o novo SMS não movimenta dinheiro. Descartado: exigir a chave em todas as rotas de escrita.
+
+### ADR-011 — Falha de autenticação sem pista de tempo (atende: RF06, RF10)
+- **Decisão:** todo 401 conta no limite por IP; prefixo inexistente compara com um hash fictício.
+- **Motivo:** o tempo de resposta não revela se o prefixo existe. Descartado: responder logo quando o prefixo não existe.
+
+### ADR-012 — Pedido pela API sem ativação WABA (atende: RF13)
+- **Decisão:** o corpo é estrito (`nivel`); o adaptador envia `aceiteVendaConcluida: true` e `ativacaoWaba: null`; `pedidos.chave_api_id` ganha FK para `chaves_api` com `ON DELETE SET NULL`.
+- **Motivo:** ativação pela API está fora do escopo; o aceite é do contrato do integrador. Descartado: aceitar `ativacaoWaba` e ignorar.
+
+### ADR-013 — Entregas: origem, reenvio e webhook inativo (atende: RF20, RF23, RF25)
+- **Decisão:** `eventoOrigem` deduplica (`webhook.teste:<eventoId>` no teste); `criadoEm` do evento é quando ocorreu; reenvio de entrega pendente responde `WEBHOOK_ENTREGA_EM_ANDAMENTO` (409); a numeração das tentativas continua entre reenvios; webhook inativo leva a entrega a `FALHOU` sem enviar e sem contar falha.
+- **Motivo:** histórico contínuo e nenhuma desativação por culpa do próprio Admin. Descartado: reiniciar a numeração a cada reenvio.
+
+### ADR-014 — Limites por bloqueio da organização e último uso condicional (atende: RF04, RF11, RF19)
+- **Decisão:** os limites de 20 chaves e 10 webhooks bloqueiam a linha da organização; o último uso é um `UPDATE` condicional, no máximo uma vez por minuto.
+- **Motivo:** sem corrida no limite e sem escrita a cada requisição. Descartado: contar sem lock (passaria do limite).
+
+### ADR-015 — Segredo do webhook e assinatura (atende: RF17, RF21)
+- **Decisão:** segredo cifrado com o contexto `webhook-segredo:<id>`; a chave do HMAC é o texto completo `whsec_...`; auditoria e logs guardam só o host da URL; `hashSegredo` e `x-wabazsms-assinatura` entram na lista de campos redigidos.
+- **Motivo:** o integrador usa o segredo como recebeu. Descartado: usar só a parte depois de `whsec_`.
+
+### ADR-016 — Desativação notificada uma vez; concorrência na inicialização (atende: RF24)
+- **Decisão:** a chave de deduplicação da notificação inclui a data da desativação; a concorrência do worker vem de `WEBHOOKS_CONCORRENCIA` na subida.
+- **Motivo:** sem aviso repetido para a mesma desativação. Descartado: concorrência fixa no código.
+
+### ADR-017 — OpenAPI com complementos (atende: RF29)
+- **Decisão:** esquema de segurança renomeado para `chaveApi` (o antigo `bearer` não era usado); complementos do documento aplicados na subida e no `openapi:exportar`; `EventoWebhook` montado à mão (OpenAPI 3.0 não tem `webhooks`); decorator `RespostasErro`; `EntregaWebhookDetalhe.historicoTentativas` (`tentativas` já é a contagem); sem organização ativa nas rotas de gestão responde `ACESSO_SEM_ORGANIZACAO_ATIVA`. Migração `20261207210000_integracoes` gerada sem banco, com 20 `CHECK`s à mão; integração escrita e não executada (Docker parado).
+- **Motivo:** documento único para app e exportação. Descartado: manter o evento só em texto na descrição.
 
 ## Riscos e trade-offs
 

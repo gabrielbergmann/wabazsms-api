@@ -9,9 +9,9 @@
 |-------|-------|
 | ID | 006 |
 | Slug | `pedidos` |
-| Status | Rascunho |
+| Status | Concluída |
 | Criada em | 2026-12-03 |
-| Atualizada em | 2026-12-03 |
+| Atualizada em | 2026-12-04 |
 | Responsável | Gabriel (decisões provisórias do agente) |
 
 ## Objetivo
@@ -625,6 +625,62 @@ produção nenhum preço é criado (nível indisponível até o Super Admin defi
   criação; mudar o preço não afeta pedidos existentes.
 - **Motivo:** DP-01 e consistência da reserva. Descartado: preço por organização (fora do
   PRD).
+
+### ADR-012 — Bloqueio e contagem com `$queryRaw` (atende: RF06, RNF03; implementação)
+- **Decisão:** `SELECT id FROM pedidos WHERE id = $1::uuid FOR UPDATE` e a contagem dos
+  pedidos em andamento (`count(*)` com `status IN ('CRIADO','AGUARDANDO_CODIGO')`) usam
+  `$queryRaw` parametrizado no repositório, não TypedSQL.
+- **Motivo:** mesmo caminho da ADR-012 da 003 e da ADR-013 da 004; o TypedSQL precisa de banco
+  para gerar e as consultas têm uma linha. Descartado: TypedSQL (passo de geração a mais sem
+  ganho).
+
+### ADR-013 — Varredura por prazo vencido, sem listar jobs do BullMQ (atende: RF31; implementação)
+- **Decisão:** a varredura trata como perdido o pedido `CRIADO` há mais de 30 s
+  (`CRIADO_PARADO_SEGUNDOS`) e o prazo de tentativa ou de janela vencido há mais de 30 s
+  (`MARGEM_JOB_SEGUNDOS`), em lotes de 200 (`LOTE_VARREDURA`); cada ação usa o mesmo caso de
+  uso do job (bloqueio do pedido, idempotente).
+- **Motivo:** um job vivo dispara no prazo; passado o prazo com folga, ele se perdeu. Consulta
+  simples por índice (`pedidos_status_janela_idx`). Descartado: conferir os jobs no Redis
+  pedido a pedido como na ADR-005.7 (uma chamada por pedido e acoplamento à fila).
+
+### ADR-014 — Prazo estendido com job próprio; job adiantado é ignorado (atende: RF15; implementação)
+- **Decisão:** quando não há troca possível, o novo prazo da tentativa ganha um job com id
+  `fim-tentativa-<pedido>-<ordem>-final`; um `fim-tentativa` vindo do job antes de
+  `tentativaPrazoEm` responde `IGNORADO`. Ids de job sem `:` (`expirar-pedido-<id>`).
+- **Motivo:** o BullMQ descarta um job com o mesmo id de um job ainda ativo (o que agenda a
+  extensão); o prazo gravado no pedido é a verdade. Descartado: remover e recriar o job no
+  meio da execução dele.
+
+### ADR-015 — Nomes dos eventos da 005 repetidos como constantes locais (atende: RF10, RF18; implementação)
+- **Decisão:** o ouvinte em `pedidos/infraestrutura/eventos` declara
+  `provedores.codigo_recebido` e `provedores.tentativa_encerrada` e o formato do evento
+  localmente; um teste confere os nomes. Erro no ouvinte é logado e não relançado (a varredura
+  repete).
+- **Motivo:** o ESLint de fronteiras proíbe a infraestrutura de um módulo importar o domínio
+  de outro, onde a 005 define os eventos. Descartado: mover os eventos da 005 para
+  `aplicacao` (mexe em módulo pronto sem pedido).
+
+### ADR-016 — Seed local de preços só cria o que falta (atende: plano, passo 11)
+- **Decisão:** `PrecosLocaisSemeador` faz `upsert` por nível com `update: {}`: Bronze 900,
+  Silver 1 300, Gold 1 900; roda por último no `seed:local`. Produção não tem seed de preço:
+  todo nível fica indisponível até o Super Admin definir o preço (spec 010).
+- **Motivo:** repetir o seed não desfaz preço ajustado à mão no ambiente local.
+
+### ADR-017 — Migração sem banco e o que ficou sem validação (atende: plano, passos 2, 12 e 13)
+- **Contexto:** o Docker ficou desligado durante a execução, por decisão do Gabriel.
+- **Decisão:** `20261204133029_pedidos` gerada com `prisma migrate diff` entre o schema
+  anterior e o novo, com a FK `tentativas_pedido_id_fkey`, os `CHECK`s de preço e estorno e
+  os índices parciais `pedidos_em_andamento_idx` e `pedidos_codigo_recebido_idx`
+  acrescentados à mão. O teste `pedidos.integracao.spec.ts` (captura única, cancelamento,
+  expiração, sem número, RNF03 com 40 criações simultâneas, listagem, RF30 e o `CHECK` do
+  preço) foi escrito e **não executado**. Também sem validação real: repositórios
+  `.prisma.ts`, agendador `.redis.ts`, o SQL da migração, o seed e a API no ar; RNF01, RNF02 e
+  RNF04 não medidos. Validado: `pnpm check` (unitários, 100% em domínio e aplicação de
+  `pedidos`), injeção de dependências do `AppModulo` e `pnpm openapi:exportar`, sem campo de
+  fornecedor ou custo nos contratos (RNF05).
+- **Consequências:** quando o Docker voltar, rodar `pnpm prisma:migrar` (não deve haver
+  diferença), `pnpm test:integration` e `pnpm seed:local`, e marcar os critérios de aceitação
+  de integração.
 
 ## Riscos e trade-offs
 

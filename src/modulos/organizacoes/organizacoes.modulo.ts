@@ -10,6 +10,7 @@ import { AceitarConviteNoCadastroCasoDeUso } from './aplicacao/casos-de-uso/acei
 import { AceitarConviteCasoDeUso } from './aplicacao/casos-de-uso/aceitar-convite.caso-de-uso';
 import { AlterarPerfilMembroCasoDeUso } from './aplicacao/casos-de-uso/alterar-perfil-membro.caso-de-uso';
 import { AvaliarPermissaoCasoDeUso } from './aplicacao/casos-de-uso/avaliar-permissao.caso-de-uso';
+import { BloquearOrganizacaoCasoDeUso } from './aplicacao/casos-de-uso/bloquear-organizacao.caso-de-uso';
 import { CancelarConviteCasoDeUso } from './aplicacao/casos-de-uso/cancelar-convite.caso-de-uso';
 import { ConsultarConviteCasoDeUso } from './aplicacao/casos-de-uso/consultar-convite.caso-de-uso';
 import { ConsultarMembroCasoDeUso } from './aplicacao/casos-de-uso/consultar-membro.caso-de-uso';
@@ -17,13 +18,17 @@ import { ConsultarSituacaoOrganizacaoCasoDeUso } from './aplicacao/casos-de-uso/
 import { CriarConviteCasoDeUso } from './aplicacao/casos-de-uso/criar-convite.caso-de-uso';
 import { CriarOrganizacaoInicialCasoDeUso } from './aplicacao/casos-de-uso/criar-organizacao-inicial.caso-de-uso';
 import { DesativarMembroCasoDeUso } from './aplicacao/casos-de-uso/desativar-membro.caso-de-uso';
+import { DesbloquearOrganizacaoCasoDeUso } from './aplicacao/casos-de-uso/desbloquear-organizacao.caso-de-uso';
 import { EditarOrganizacaoCasoDeUso } from './aplicacao/casos-de-uso/editar-organizacao.caso-de-uso';
 import { EnvioConvite } from './aplicacao/casos-de-uso/envio-convite';
 import { ListarConvitesCasoDeUso } from './aplicacao/casos-de-uso/listar-convites.caso-de-uso';
 import { ListarMembrosCasoDeUso } from './aplicacao/casos-de-uso/listar-membros.caso-de-uso';
+import { ListarNomesOrganizacoesCasoDeUso } from './aplicacao/casos-de-uso/listar-nomes-organizacoes.caso-de-uso';
 import { ListarOrganizacoesDoUsuarioCasoDeUso } from './aplicacao/casos-de-uso/listar-organizacoes-do-usuario.caso-de-uso';
+import { ListarOrganizacoesPlataformaCasoDeUso } from './aplicacao/casos-de-uso/listar-organizacoes-plataforma.caso-de-uso';
 import { ListarUsuariosComPermissaoCasoDeUso } from './aplicacao/casos-de-uso/listar-usuarios-com-permissao.caso-de-uso';
 import { ObterAcessoDoUsuarioCasoDeUso } from './aplicacao/casos-de-uso/obter-acesso-do-usuario.caso-de-uso';
+import { ObterOrganizacaoPlataformaCasoDeUso } from './aplicacao/casos-de-uso/obter-organizacao-plataforma.caso-de-uso';
 import { ObterOrganizacaoCasoDeUso } from './aplicacao/casos-de-uso/obter-organizacao.caso-de-uso';
 import { ReativarMembroCasoDeUso } from './aplicacao/casos-de-uso/reativar-membro.caso-de-uso';
 import { ReenviarConviteCasoDeUso } from './aplicacao/casos-de-uso/reenviar-convite.caso-de-uso';
@@ -59,6 +64,7 @@ export const CASOS_DE_USO_ORGANIZACOES = [
   AceitarConviteNoCadastroCasoDeUso,
   AlterarPerfilMembroCasoDeUso,
   AvaliarPermissaoCasoDeUso,
+  BloquearOrganizacaoCasoDeUso,
   CancelarConviteCasoDeUso,
   ConsultarConviteCasoDeUso,
   ConsultarMembroCasoDeUso,
@@ -66,13 +72,17 @@ export const CASOS_DE_USO_ORGANIZACOES = [
   CriarConviteCasoDeUso,
   CriarOrganizacaoInicialCasoDeUso,
   DesativarMembroCasoDeUso,
+  DesbloquearOrganizacaoCasoDeUso,
   EditarOrganizacaoCasoDeUso,
   ListarConvitesCasoDeUso,
   ListarMembrosCasoDeUso,
+  ListarNomesOrganizacoesCasoDeUso,
   ListarOrganizacoesDoUsuarioCasoDeUso,
+  ListarOrganizacoesPlataformaCasoDeUso,
   ListarUsuariosComPermissaoCasoDeUso,
   ObterAcessoDoUsuarioCasoDeUso,
   ObterOrganizacaoCasoDeUso,
+  ObterOrganizacaoPlataformaCasoDeUso,
   ReativarMembroCasoDeUso,
   ReenviarConviteCasoDeUso,
   RegistrarAcessoOrganizacaoCasoDeUso,
@@ -125,6 +135,12 @@ function opcoesOrganizacoes(config: Config): OpcoesOrganizacoes {
     AceitarConviteNoCadastroCasoDeUso,
     AceitarConviteCasoDeUso,
     ObterOrganizacaoCasoDeUso,
+    // Plataforma (spec 010).
+    ListarOrganizacoesPlataformaCasoDeUso,
+    ListarNomesOrganizacoesCasoDeUso,
+    ObterOrganizacaoPlataformaCasoDeUso,
+    BloquearOrganizacaoCasoDeUso,
+    DesbloquearOrganizacaoCasoDeUso,
   ],
 })
 export class OrganizacoesModulo {}

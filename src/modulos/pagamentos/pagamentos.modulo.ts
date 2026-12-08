@@ -12,6 +12,7 @@ import { OrganizacoesModulo } from '../organizacoes/organizacoes.modulo';
 import { ConciliarRecargaCasoDeUso } from './aplicacao/casos-de-uso/conciliar-recarga.caso-de-uso';
 import { CriarRecargaCasoDeUso } from './aplicacao/casos-de-uso/criar-recarga.caso-de-uso';
 import { ListarRecargasCasoDeUso } from './aplicacao/casos-de-uso/listar-recargas.caso-de-uso';
+import { ResumirRecargasPeriodoCasoDeUso } from './aplicacao/casos-de-uso/resumir-recargas-periodo.caso-de-uso';
 import { ObterRecargaCasoDeUso } from './aplicacao/casos-de-uso/obter-recarga.caso-de-uso';
 import { ReceberNotificacaoMercadoPagoCasoDeUso } from './aplicacao/casos-de-uso/receber-notificacao-mercado-pago.caso-de-uso';
 import { RecuperarCobrancaCasoDeUso } from './aplicacao/casos-de-uso/recuperar-cobranca.caso-de-uso';
@@ -170,6 +171,7 @@ function gatewayPix(
     CriarRecargaCasoDeUso,
     ObterRecargaCasoDeUso,
     ListarRecargasCasoDeUso,
+    ResumirRecargasPeriodoCasoDeUso,
     ReceberNotificacaoMercadoPagoCasoDeUso,
     ConciliarRecargaCasoDeUso,
     RecuperarCobrancaCasoDeUso,
@@ -178,6 +180,6 @@ function gatewayPix(
     AgendadorRotinasPagamentos,
     PagamentosProcessador,
   ],
-  exports: [ObterRecargaCasoDeUso, ListarRecargasCasoDeUso],
+  exports: [ObterRecargaCasoDeUso, ListarRecargasCasoDeUso, ResumirRecargasPeriodoCasoDeUso],
 })
 export class PagamentosModulo {}

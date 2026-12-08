@@ -73,6 +73,25 @@ describe('converterParaProblema', () => {
     });
   });
 
+  it('inclui a lista de campos em erro de negocio que a traz (LANDING_INCOMPLETA, spec 008)', () => {
+    const { problema } = converter(
+      new ErroDominio({
+        codigo: 'LANDING_INCOMPLETA',
+        tipo: 'REGRA_NEGOCIO',
+        mensagemUsuario: 'Faltam campos.',
+        erros: [{ campo: 'institucional.servicos', mensagem: 'Inclua um serviço.' }],
+      }),
+    );
+    expect(problema).toMatchObject({
+      status: 422,
+      codigo: 'LANDING_INCOMPLETA',
+      erros: [{ campo: 'institucional.servicos', mensagem: 'Inclua um serviço.' }],
+    });
+    expect(
+      converter(new ErroDominio({ codigo: 'X', tipo: 'CONFLITO', mensagemUsuario: 'x' })).problema,
+    ).not.toHaveProperty('erros');
+  });
+
   it('converte excecoes HTTP do framework em codigos estaveis', () => {
     expect(converter(new NotFoundException()).problema.codigo).toBe('RECURSO_NAO_ENCONTRADO');
     expect(converter(new PayloadTooLargeException()).problema.codigo).toBe(

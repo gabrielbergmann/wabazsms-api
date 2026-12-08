@@ -1,0 +1,117 @@
+// Módulo landings (spec 008): landing de verificação, imagens, publicações pagas e preços.
+// À mão na migração `landings`: os CHECKs de estado, slug, prazo e preço, o gatilho que torna
+// `landing_publicacoes` imutável e a inserção dos preços iniciais (RF-LP-02).
+
+/// Landing de verificação (RF-LP-01 a 09). `dados` é o conteúdo do formulário em `jsonb`,
+/// validado pelo esquema do módulo em toda leitura e escrita (ADR-004 da spec 008).
+model Landing {
+  id                     String        @id @db.Uuid
+  organizacaoId          String        @map("organizacao_id") @db.Uuid
+  nome                   String
+  /// Único entre as landings não apagadas; `null` quando `APAGADA` (slug liberado).
+  slug                   String?
+  status                 StatusLanding
+  dados                  Json
+  versaoDados            Int           @map("versao_dados")
+  publicadaPrimeiraVezEm DateTime?     @map("publicada_primeira_vez_em") @db.Timestamptz(3)
+  venceEm                DateTime?     @map("vence_em") @db.Timestamptz(3)
+  vencidaEm              DateTime?     @map("vencida_em") @db.Timestamptz(3)
+  avisoVencimentoPara    DateTime?     @map("aviso_vencimento_para") @db.Timestamptz(3)
+  retiradaEm             DateTime?     @map("retirada_em") @db.Timestamptz(3)
+  retiradaMotivo         String?       @map("retirada_motivo")
+  retiradaPorUsuarioId   String?       @map("retirada_por_usuario_id") @db.Uuid
+  apagadaEm              DateTime?     @map("apagada_em") @db.Timestamptz(3)
+  criadoPorUsuarioId     String        @map("criado_por_usuario_id") @db.Uuid
+  criadoEm               DateTime      @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm           DateTime      @map("atualizado_em") @db.Timestamptz(3)
+
+  organizacao Organizacao         @relation(fields: [organizacaoId], references: [id])
+  criadoPor   Usuario             @relation("LandingCriadaPor", fields: [criadoPorUsuarioId], references: [id])
+  retiradaPor Usuario?            @relation("LandingRetiradaPor", fields: [retiradaPorUsuarioId], references: [id])
+  imagens     ImagemLanding[]
+  publicacoes PublicacaoLanding[]
+
+  @@unique([slug], map: "landings_slug_uq")
+  @@index([organizacaoId, status, criadoEm(sort: Desc)], map: "landings_organizacao_status_criado_idx")
+  @@index([status, venceEm], map: "landings_status_vence_idx")
+  @@index([status, vencidaEm], map: "landings_status_vencida_idx")
+  @@index([status, criadoEm(sort: Desc)], map: "landings_status_criado_idx")
+  @@map("landings")
+}
+
+/// Imagem regravada em WebP sem metadados (RF-LP-06), guardada no S3 com chave gerada pela API.
+model ImagemLanding {
+  id            String           @id @db.Uuid
+  organizacaoId String           @map("organizacao_id") @db.Uuid
+  landingId     String           @map("landing_id") @db.Uuid
+  uso           UsoImagemLanding
+  chaveObjeto   String           @map("chave_objeto")
+  largura       Int
+  altura        Int
+  tamanhoBytes  Int              @map("tamanho_bytes")
+  criadoEm      DateTime         @map("criado_em") @db.Timestamptz(3)
+
+  landing Landing @relation(fields: [landingId], references: [id], onDelete: Cascade)
+
+  @@unique([chaveObjeto], map: "landing_imagens_chave_objeto_uq")
+  @@index([landingId, uso, criadoEm], map: "landing_imagens_landing_uso_criado_idx")
+  @@map("landing_imagens")
+}
+
+/// Publicação ou renovação paga (RF-LP-02, RF-LP-09) com o preço cobrado. Registro financeiro
+/// guardado por 5 anos (RNF-09): imutável, sobrevive à limpeza da landing.
+model PublicacaoLanding {
+  id                  String                @id @db.Uuid
+  organizacaoId       String                @map("organizacao_id") @db.Uuid
+  landingId           String                @map("landing_id") @db.Uuid
+  tipo                TipoPublicacaoLanding
+  prazoHoras          Int                   @map("prazo_horas")
+  precoCentavos       BigInt                @map("preco_centavos")
+  venceEmAntes        DateTime?             @map("vence_em_antes") @db.Timestamptz(3)
+  venceEmDepois       DateTime              @map("vence_em_depois") @db.Timestamptz(3)
+  cienteSemGarantiaEm DateTime?             @map("ciente_sem_garantia_em") @db.Timestamptz(3)
+  criadoPorUsuarioId  String                @map("criado_por_usuario_id") @db.Uuid
+  criadoEm            DateTime              @map("criado_em") @db.Timestamptz(3)
+
+  landing   Landing @relation(fields: [landingId], references: [id], onDelete: Restrict)
+  criadoPor Usuario @relation("PublicacaoLandingCriadaPor", fields: [criadoPorUsuarioId], references: [id])
+
+  @@index([landingId, criadoEm], map: "landing_publicacoes_landing_criado_idx")
+  @@map("landing_publicacoes")
+}
+
+/// Preço vigente por prazo (ADR-005 da spec 008). Sem linha = prazo indisponível.
+model PrecoLanding {
+  prazoHoras             Int      @id @map("prazo_horas")
+  precoCentavos          BigInt   @map("preco_centavos")
+  atualizadoEm           DateTime @map("atualizado_em") @db.Timestamptz(3)
+  atualizadoPorUsuarioId String?  @map("atualizado_por_usuario_id") @db.Uuid
+
+  atualizadoPor Usuario? @relation(fields: [atualizadoPorUsuarioId], references: [id])
+
+  @@map("precos_landing")
+}
+
+enum StatusLanding {
+  RASCUNHO
+  PUBLICADA
+  VENCIDA
+  RETIRADA
+  APAGADA
+
+  @@map("status_landing")
+}
+
+enum UsoImagemLanding {
+  LOGO
+  GALERIA
+
+  @@map("uso_imagem_landing")
+}
+
+enum TipoPublicacaoLanding {
+  PUBLICACAO
+  RENOVACAO
+
+  @@map("tipo_publicacao_landing")
+}

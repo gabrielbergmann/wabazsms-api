@@ -199,6 +199,32 @@ describe('casos de uso de pagamentos (spec 004)', () => {
         (await kit.listar.executar({ organizacaoId: null, pagina: 1, tamanho: 10 })).total,
       ).toBe(2);
     });
+
+    it('spec 010: período na listagem e resumo das confirmadas pela data de confirmação', async () => {
+      const agora = kit.relogio.agora();
+      const depois = new Date(agora.getTime() + 60_000);
+      await criada(kit);
+      const confirmada = await gravada(kit, 'CONFIRMADA');
+      await kit.recargas.salvar(
+        Recarga.reconstituir({ ...confirmada.paraProps(), confirmadaEm: agora }),
+      );
+      await gravada(kit, 'CONFIRMADA', { criadoEm: depois });
+      const noPeriodo = await kit.listar.executar({
+        organizacaoId: null,
+        inicio: agora,
+        fim: depois,
+        pagina: 1,
+        tamanho: 10,
+      });
+      expect(noPeriodo.total).toBe(2);
+      expect(
+        await kit.resumir.executar({ inicio: agora, fim: new Date(depois.getTime() + 1) }),
+      ).toEqual({ quantidade: 1, valorCentavos: 5000n });
+      expect(await kit.resumir.executar({ inicio: depois, fim: depois })).toEqual({
+        quantidade: 0,
+        valorCentavos: 0n,
+      });
+    });
   });
 
   describe('webhook (RF21)', () => {

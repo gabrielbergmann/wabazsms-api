@@ -30,8 +30,8 @@ model Provedor {
   @@map("provedores")
 }
 
-/// Uma compra de número num fornecedor (ADR-001 da spec 005). `pedido_id` sem FK: a spec
-/// 006 cria `pedidos` e acrescenta a chave estrangeira.
+/// Uma compra de número num fornecedor (ADR-001 da spec 005). A FK `pedido_id → pedidos` veio
+/// com a spec 006.
 model Tentativa {
   id                        String                       @id @db.Uuid
   pedidoId                  String                       @map("pedido_id") @db.Uuid
@@ -64,6 +64,7 @@ model Tentativa {
   atualizadoEm              DateTime                     @map("atualizado_em") @db.Timestamptz(3)
 
   provedor Provedor @relation(fields: [provedorId], references: [id])
+  pedido   Pedido   @relation(fields: [pedidoId], references: [id])
 
   @@unique([provedorId, referenciaExterna], map: "tentativas_provedor_referencia_uq")
   @@index([pedidoId, ordem], map: "tentativas_pedido_ordem_idx")

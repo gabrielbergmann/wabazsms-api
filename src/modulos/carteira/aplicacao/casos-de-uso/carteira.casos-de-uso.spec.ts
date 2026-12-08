@@ -26,10 +26,12 @@ import { CreditarCasoDeUso } from './creditar.caso-de-uso';
 import { EstornarCapturaCasoDeUso } from './estornar-captura.caso-de-uso';
 import { ExportarExtratoCsvCasoDeUso, TAMANHO_LOTE_CSV } from './exportar-extrato-csv.caso-de-uso';
 import { LiberarReservaCasoDeUso } from './liberar-reserva.caso-de-uso';
+import { ListarLancamentosDaReferenciaCasoDeUso } from './listar-lancamentos-da-referencia.caso-de-uso';
 import { ListarLancamentosCasoDeUso } from './listar-lancamentos.caso-de-uso';
 import { MovimentacaoCarteira } from './movimentacao-carteira';
 import { ObterCarteiraCasoDeUso } from './obter-carteira.caso-de-uso';
 import { ReservarSaldoCasoDeUso } from './reservar-saldo.caso-de-uso';
+import { ResumirFinanceiroPeriodoCasoDeUso } from './resumir-financeiro-periodo.caso-de-uso';
 
 const R = (centavos: number): Dinheiro => Dinheiro.deCentavos(BigInt(centavos));
 const ORG = 'org-1';
@@ -98,6 +100,8 @@ function montar(opcoes: OpcoesCarteira = opcoesCarteira()) {
       relogio,
     ),
     listar: new ListarLancamentosCasoDeUso(livro),
+    daReferencia: new ListarLancamentosDaReferenciaCasoDeUso(livro),
+    resumir: new ResumirFinanceiroPeriodoCasoDeUso(livro),
     exportar: new ExportarExtratoCsvCasoDeUso(livro, opcoes, relogio),
   };
 }
@@ -358,7 +362,7 @@ describe('casos de uso da carteira (spec 004)', () => {
       });
     });
 
-    it('RF10: estorno parcial; um segundo estorno da mesma referência é recusado', async () => {
+    it('RF10 (spec 010, ADR-004): estornos parciais somam até o capturado', async () => {
       const entrada = {
         organizacaoId: ORG,
         referencia: pedido('p1'),
@@ -368,10 +372,21 @@ describe('casos de uso da carteira (spec 004)', () => {
       };
       const primeira = await kit.estornar.executar(entrada);
       expect(primeira.saldoDisponivel.centavos).toBe(9_500n);
-      expect(await codigoDoErro(kit.estornar.executar(entrada))).toBe(
-        'CARTEIRA_ESTORNO_JA_REALIZADO',
-      );
-      expect(kit.auditoria.entradas).toHaveLength(1);
+      const segunda = await kit.estornar.executar(entrada);
+      expect(segunda.saldoDisponivel.centavos).toBe(9_800n);
+      const erro = await kit.estornar.executar(entrada).catch((e: unknown) => e);
+      expect(erro).toMatchObject({
+        codigo: 'CARTEIRA_ESTORNO_ACIMA_DO_CAPTURADO',
+        contexto: { restanteCentavos: '200' },
+      });
+      const resto = await kit.estornar.executar({
+        organizacaoId: ORG,
+        referencia: pedido('p1'),
+        motivo: 'Estorno do restante',
+        autorUsuarioId: 'u-admin',
+      });
+      expect(resto.saldoDisponivel.centavos).toBe(10_000n);
+      expect(kit.auditoria.entradas).toHaveLength(3);
       expect(kit.auditoria.entradas[0]).not.toHaveProperty('ip');
       expect(kit.auditoria.entradas[0]).not.toHaveProperty('rastreio');
     });
@@ -619,6 +634,93 @@ describe('casos de uso da carteira (spec 004)', () => {
       expect(await codigoDoErro(pequeno.exportar.executar({ organizacaoId: ORG }))).toBe(
         'CARTEIRA_EXPORTACAO_GRANDE_DEMAIS',
       );
+    });
+  });
+
+  describe('consultas da plataforma (spec 010)', () => {
+    async function capturarPedido(id: string, centavos: number) {
+      await kit.reservar.executar({
+        organizacaoId: ORG,
+        referencia: pedido(id),
+        autor: SISTEMA,
+        valor: R(centavos),
+        descricao: 'Pedido',
+      });
+      await kit.capturar.executar({ organizacaoId: ORG, referencia: pedido(id), autor: SISTEMA });
+    }
+
+    it('RF29: soma receitas, estornos e ajustes do período a partir do livro-caixa', async () => {
+      await creditar(kit, 20_000);
+      await capturarPedido('p1', 1_300);
+      await capturarPedido('p2', 1_900);
+      await kit.reservar.executar({
+        organizacaoId: ORG,
+        referencia: pedido('p3'),
+        autor: SISTEMA,
+        valor: R(700),
+        descricao: 'Pedido só reservado',
+      });
+      await kit.cobrarDireto.executar({
+        organizacaoId: ORG,
+        referencia: { tipo: 'LANDING_PUBLICACAO', id: 'l1' },
+        autor: { tipo: 'USUARIO', id: 'u1' },
+        valor: R(1_500),
+        descricao: 'Publicação de landing',
+      });
+      await kit.estornar.executar({
+        organizacaoId: ORG,
+        referencia: pedido('p1'),
+        valor: R(300),
+        motivo: 'Estorno parcial',
+        autorUsuarioId: 'u-admin',
+      });
+      const autor: AutorLancamento = { tipo: 'USUARIO', id: 'u-super' };
+      await kit.ajustar.executar({
+        organizacaoId: ORG,
+        valor: R(5_000),
+        motivo: 'Bônus de teste',
+        autor,
+      });
+      await kit.ajustar.executar({
+        organizacaoId: ORG,
+        valor: R(-1_000),
+        motivo: 'Erro de lançamento',
+        autor,
+      });
+
+      const inicio = new Date(kit.relogio.agora().getTime() - 1000);
+      const fim = new Date(kit.relogio.agora().getTime() + 1000);
+      const resumo = await kit.resumir.executar({ inicio, fim });
+      expect({
+        receitaPedidos: resumo.receitaPedidos.centavos,
+        receitaLandings: resumo.receitaLandings.centavos,
+        estornos: resumo.estornos.centavos,
+        estornosPedidos: resumo.estornosPedidos.centavos,
+        ajustesCredito: resumo.ajustesCredito.centavos,
+        ajustesDebito: resumo.ajustesDebito.centavos,
+      }).toEqual({
+        receitaPedidos: 3_200n,
+        receitaLandings: 1_500n,
+        estornos: 300n,
+        estornosPedidos: 300n,
+        ajustesCredito: 5_000n,
+        ajustesDebito: 1_000n,
+      });
+      const vazio = await kit.resumir.executar({ inicio: fim, fim: new Date(fim.getTime() + 1) });
+      expect(vazio.receitaPedidos.ehZero()).toBe(true);
+    });
+
+    it('RF21: lançamentos de uma referência só da organização informada', async () => {
+      await creditar(kit, 5_000);
+      await capturarPedido('p1', 1_300);
+      const lancamentos = await kit.daReferencia.executar({
+        organizacaoId: ORG,
+        referencia: pedido('p1'),
+      });
+      expect(lancamentos.map((lancamento) => lancamento.tipo)).toEqual(['RESERVA', 'CAPTURA']);
+      expect(
+        await kit.daReferencia.executar({ organizacaoId: OUTRA_ORG, referencia: pedido('p1') }),
+      ).toEqual([]);
     });
   });
 });

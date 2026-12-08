@@ -70,8 +70,43 @@ describe('Usuario', () => {
       criadoEm: AGORA,
       atualizadoEm: AGORA,
       ultimoLoginEm: null,
+      bloqueadoEm: AGORA,
+      bloqueioMotivo: 'Fraude confirmada',
     });
     expect(usuario.podeEntrar()).toBe(false);
     expect(usuario.temSenha()).toBe(false);
+  });
+
+  it('spec 010: bloqueia e desbloqueia uma vez, com motivo e horário', () => {
+    const usuario = Usuario.reconstituir({
+      id: 'u3',
+      nome: 'Alvo',
+      email: 'a@x.com',
+      senhaHash: null,
+      documento: null,
+      emailConfirmadoEm: null,
+      status: 'ATIVO',
+      perfilPlataforma: null,
+      criadoEm: AGORA,
+      atualizadoEm: AGORA,
+      ultimoLoginEm: null,
+      bloqueadoEm: null,
+      bloqueioMotivo: null,
+    });
+    const depois = new Date(AGORA.getTime() + 1000);
+    expect(usuario.bloquear('Fraude confirmada', depois)).toBe(true);
+    expect(usuario.bloquear('De novo', depois)).toBe(false);
+    expect([usuario.status, usuario.bloqueadoEm, usuario.bloqueioMotivo]).toEqual([
+      'BLOQUEADO',
+      depois,
+      'Fraude confirmada',
+    ]);
+    expect(usuario.desbloquear(depois)).toBe(true);
+    expect(usuario.desbloquear(depois)).toBe(false);
+    expect([usuario.status, usuario.bloqueadoEm, usuario.bloqueioMotivo]).toEqual([
+      'ATIVO',
+      null,
+      null,
+    ]);
   });
 });

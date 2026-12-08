@@ -5,7 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModulo } from '../app.modulo';
 import { criarDocumentoOpenApi } from '../compartilhado/apresentacao/openapi';
-import { PREFIXO_GLOBAL } from '../configurar-aplicacao';
+import { COMPLEMENTOS_OPENAPI, PREFIXO_GLOBAL } from '../configurar-aplicacao';
 
 /**
  * `pnpm openapi:exportar`: grava `openapi.json` na raiz sem conectar em banco ou Redis. O modo
@@ -17,7 +17,7 @@ async function exportar(): Promise<void> {
     logger: false,
   });
   app.setGlobalPrefix(PREFIXO_GLOBAL);
-  const documento = criarDocumentoOpenApi(app);
+  const documento = criarDocumentoOpenApi(app, COMPLEMENTOS_OPENAPI);
   const destino = resolve(process.cwd(), 'openapi.json');
   await writeFile(destino, `${JSON.stringify(documento, null, 2)}\n`, 'utf8');
   await app.close();

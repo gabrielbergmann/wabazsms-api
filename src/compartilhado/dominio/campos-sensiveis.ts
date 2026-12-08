@@ -49,6 +49,16 @@ export const CAMPOS_SENSIVEIS: readonly string[] = [
   'emailPagador',
   'payer',
   'x-signature',
+  // Spec 007 (Meta, RNF04): token do negócio, prova do app secret e assinatura do webhook.
+  'access_token',
+  'appsecret_proof',
+  'client_secret',
+  'tokenCifrado',
+  'pinCifrado',
+  'x-hub-signature-256',
+  // Spec 009 (API pública e webhooks, RNF06): hash da chave de API e assinatura de saída.
+  'hashSegredo',
+  'x-wabazsms-assinatura',
 ];
 
 export const TEXTO_REDIGIDO = '[REDIGIDO]';

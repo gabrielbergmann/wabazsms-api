@@ -291,7 +291,7 @@ describe('Carteira (livro-caixa, spec 004)', () => {
           ctx,
         ),
       ),
-    ).toBe('CARTEIRA_ESTORNO_JA_REALIZADO');
+    ).toBe('CARTEIRA_ESTORNO_ACIMA_DO_CAPTURADO');
     expect(
       codigoDe(() =>
         carteira(0).reservar({ valor: R(0), referencia: PEDIDO, descricao: 'x' }, [], ctx),

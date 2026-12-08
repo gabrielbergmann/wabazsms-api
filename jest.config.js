@@ -102,7 +102,71 @@ module.exports = {
       lines: 100,
       statements: 100,
     },
+    // Spec 006 (RNF07): domínio e casos de uso de pedidos com 100% (reserva, captura e
+    // liberação, prazos e máquina de estados).
+    './src/modulos/pedidos/dominio/': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    './src/modulos/pedidos/aplicacao/': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    // Spec 007 (plano, passo 3): domínio da Meta com 100% (máquina de estados da ativação e
+    // tradução dos erros da Graph API).
+    './src/modulos/meta/dominio/': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    // Spec 008 (RNF06): domínio das landings e escape único do renderizador com 100%.
+    './src/modulos/landings/dominio/': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    './src/modulos/landings/infraestrutura/renderizacao/escape.ts': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    // Spec 009 (RNF07): ChaveApi (formato e verificação) e todo o domínio de integrações,
+    // assinador dos webhooks e validador de destino (SSRF) com 100%.
+    './src/modulos/integracoes/dominio/': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    './src/modulos/integracoes/infraestrutura/seguranca/{assinador-webhook.hmac,validador-destino.blocklist}.ts':
+      {
+        branches: 100,
+        functions: 100,
+        lines: 100,
+        statements: 100,
+      },
     './src/compartilhado/dominio/{limites-recarga,duracao-iso,fuso-sao-paulo}.ts': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    // Spec 010 (RNF05): domínio e casos de uso da administração com 100% (ajuste e estorno
+    // manuais, teto, motivo, períodos e indicadores do painel).
+    './src/modulos/administracao/dominio/': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    './src/modulos/administracao/aplicacao/': {
       branches: 100,
       functions: 100,
       lines: 100,

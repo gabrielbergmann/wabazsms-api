@@ -26,6 +26,8 @@ const UM_DIA_MS = 86_400_000;
 
 /** Resumo de um provedor para o painel (RF27; contrato que a 010 expõe). Valores em JSON. */
 export interface ProvedorResumo {
+  /** Id da linha em `provedores`; `null` quando não configurado (spec 010). */
+  id: string | null;
   codigo: CodigoProvedor;
   nome: string;
   /** `false` quando ainda não há linha em `provedores` ("não configurado"). */
@@ -99,6 +101,7 @@ export class ListarProvedoresCasoDeUso {
       const comCodigo = estatistica?.comCodigo ?? 0;
       const semCodigo = estatistica?.semCodigo ?? 0;
       return {
+        id: provedor?.id ?? null,
         codigo,
         nome: dados?.nome ?? CATALOGO_PROVEDORES[codigo].nome,
         configurado: provedor !== undefined,

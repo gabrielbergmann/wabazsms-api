@@ -12,6 +12,7 @@ import {
 } from '../../../../test/falsos/identidade';
 import {
   ApenasSessao,
+  DefinirPoliticaAcesso,
   ExigeContaVerificada,
   Publica,
 } from '../../../compartilhado/apresentacao/acesso/politica-acesso.decorator';
@@ -41,6 +42,11 @@ class Rotas {
   }
 
   semPolitica(): void {
+    return undefined;
+  }
+
+  @DefinirPoliticaAcesso('CHAVE_API')
+  daApiPublica(): void {
     return undefined;
   }
 }
@@ -127,6 +133,13 @@ describe('SessaoGuarda', () => {
     const ws = new ExecutionContextHost([], Rotas, Rotas.prototype.semPolitica);
     ws.setType('ws');
     expect(await guarda.canActivate(ws)).toBe(true);
+  });
+
+  it('rota da API pública (spec 009) fica com a guarda da chave, com ou sem Bearer', async () => {
+    expect(await executar('daApiPublica', requisicao())).toBe(true);
+    expect(await executar('daApiPublica', requisicao({}, { authorization: 'Bearer wsms_x' }))).toBe(
+      true,
+    );
   });
 
   it('rota sem política é recusada com 403 mesmo com sessão válida (falha fechada)', async () => {

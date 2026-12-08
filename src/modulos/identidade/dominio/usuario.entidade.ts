@@ -15,6 +15,9 @@ export interface PropsUsuario {
   criadoEm: Date;
   atualizadoEm: Date;
   ultimoLoginEm: Date | null;
+  /** Bloqueio pela plataforma (spec 010, RF17); nulos quando ativo. */
+  bloqueadoEm: Date | null;
+  bloqueioMotivo: string | null;
 }
 
 export interface NovoUsuario {
@@ -44,6 +47,8 @@ export class Usuario {
       criadoEm: novo.agora,
       atualizadoEm: novo.agora,
       ultimoLoginEm: null,
+      bloqueadoEm: null,
+      bloqueioMotivo: null,
     });
   }
 
@@ -83,6 +88,12 @@ export class Usuario {
   }
   get ultimoLoginEm(): Date | null {
     return this.props.ultimoLoginEm;
+  }
+  get bloqueadoEm(): Date | null {
+    return this.props.bloqueadoEm;
+  }
+  get bloqueioMotivo(): string | null {
+    return this.props.bloqueioMotivo;
   }
 
   ehEmailConfirmado(): boolean {
@@ -129,5 +140,25 @@ export class Usuario {
   definirPerfilPlataforma(perfil: PerfilPlataforma | null, agora: Date): void {
     this.props.perfilPlataforma = perfil;
     this.props.atualizadoEm = agora;
+  }
+
+  /** Spec 010 (RF17): bloqueia com motivo; devolve `false` se já estava bloqueado. */
+  bloquear(motivo: string, agora: Date): boolean {
+    if (this.props.status === 'BLOQUEADO') return false;
+    this.props.status = 'BLOQUEADO';
+    this.props.bloqueadoEm = agora;
+    this.props.bloqueioMotivo = motivo;
+    this.props.atualizadoEm = agora;
+    return true;
+  }
+
+  /** Spec 010 (RF17): volta a `ATIVO`; devolve `false` se já estava ativo. */
+  desbloquear(agora: Date): boolean {
+    if (this.props.status === 'ATIVO') return false;
+    this.props.status = 'ATIVO';
+    this.props.bloqueadoEm = null;
+    this.props.bloqueioMotivo = null;
+    this.props.atualizadoEm = agora;
+    return true;
   }
 }

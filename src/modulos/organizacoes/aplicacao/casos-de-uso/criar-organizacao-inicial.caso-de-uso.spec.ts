@@ -41,6 +41,8 @@ describe('núcleo de organizações', () => {
       emailContato: 'maria@exemplo.com.br',
       telefone: null,
       status: 'ATIVA',
+      bloqueadaEm: null,
+      bloqueioMotivo: null,
       criadaPorUsuarioId: 'u1',
       criadoEm: relogio.agora(),
       atualizadoEm: relogio.agora(),

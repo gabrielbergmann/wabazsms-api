@@ -108,7 +108,28 @@ describe('casos de uso de organizações e equipe (spec 003)', () => {
       expect(await codigoDoErro(avaliar({ ...plataforma, perfilPlataforma: 'SUPORTE' }))).toBe(
         'ACESSO_SEGUNDO_FATOR_OBRIGATORIO',
       );
-      expect(await codigoDoErro(avaliar({ ...plataforma, ...COM_2FA }))).toBe('ACESSO_NEGADO');
+      expect(await codigoDoErro(avaliar({ ...plataforma, ...COM_2FA }))).toBe(
+        'PLATAFORMA_ACESSO_NEGADO',
+      );
+      // Spec 010, RF03: Suporte com 2FA numa permissão de escrita da plataforma.
+      expect(
+        await codigoDoErro(
+          avaliar({
+            permissoes: ['plataforma:configurar'],
+            organizacaoId: null,
+            perfilPlataforma: 'SUPORTE',
+            ...COM_2FA,
+          }),
+        ),
+      ).toBe('PLATAFORMA_SOMENTE_LEITURA');
+      expect(
+        await avaliar({
+          permissoes: ['plataforma:configurar'],
+          organizacaoId: null,
+          perfilPlataforma: 'SUPER_ADMIN',
+          ...COM_2FA,
+        }),
+      ).toEqual({ perfilOrganizacao: null });
     });
 
     it('calcula o acesso da sessão: vazio com organização bloqueada ou sem membro (RF06)', async () => {

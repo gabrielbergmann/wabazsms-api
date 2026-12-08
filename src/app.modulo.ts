@@ -1,11 +1,16 @@
 import { Module } from '@nestjs/common';
 import { CompartilhadoModulo } from './compartilhado/compartilhado.modulo';
+import { AdministracaoModulo } from './modulos/administracao/administracao.modulo';
 import { AuditoriaModulo } from './modulos/auditoria/auditoria.modulo';
 import { CarteiraModulo } from './modulos/carteira/carteira.modulo';
 import { IdentidadeModulo } from './modulos/identidade/identidade.modulo';
+import { IntegracoesModulo } from './modulos/integracoes/integracoes.modulo';
+import { LandingsModulo } from './modulos/landings/landings.modulo';
+import { MetaModulo } from './modulos/meta/meta.modulo';
 import { NotificacoesModulo } from './modulos/notificacoes/notificacoes.modulo';
 import { OrganizacoesModulo } from './modulos/organizacoes/organizacoes.modulo';
 import { PagamentosModulo } from './modulos/pagamentos/pagamentos.modulo';
+import { PedidosModulo } from './modulos/pedidos/pedidos.modulo';
 import { ProvedoresModulo } from './modulos/provedores/provedores.modulo';
 import { SaudeModulo } from './modulos/saude/saude.modulo';
 
@@ -27,6 +32,11 @@ import { SaudeModulo } from './modulos/saude/saude.modulo';
     ProvedoresModulo,
     CarteiraModulo,
     PagamentosModulo,
+    PedidosModulo,
+    MetaModulo,
+    LandingsModulo,
+    IntegracoesModulo,
+    AdministracaoModulo,
   ],
 })
 export class AppModulo {}

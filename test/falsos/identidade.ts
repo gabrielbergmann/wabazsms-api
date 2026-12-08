@@ -107,6 +107,7 @@ import {
   type TokenVerificacaoRepositorio,
 } from '../../src/modulos/identidade/aplicacao/portas/token-verificacao.repositorio';
 import {
+  type FiltroUsuariosPlataforma,
   USUARIO_REPOSITORIO,
   type UsuarioRepositorio,
 } from '../../src/modulos/identidade/aplicacao/portas/usuario.repositorio';
@@ -251,6 +252,22 @@ export class UsuariosMemoria implements UsuarioRepositorio {
     return Promise.resolve(
       [...this.porId.values()].filter((u) => u.perfilPlataforma === perfil && u.status === 'ATIVO'),
     );
+  }
+  listarPlataforma(filtro: FiltroUsuariosPlataforma): Promise<{ itens: Usuario[]; total: number }> {
+    const termo = filtro.busca?.trim().toLowerCase() ?? '';
+    const filtrados = [...this.porId.values()]
+      .filter(
+        (u) =>
+          (termo === '' || u.nome.toLowerCase().includes(termo) || u.email.includes(termo)) &&
+          (filtro.status === undefined || u.status === filtro.status) &&
+          (filtro.perfilPlataforma === undefined || u.perfilPlataforma === filtro.perfilPlataforma),
+      )
+      .reverse();
+    const inicio = (filtro.pagina - 1) * filtro.tamanho;
+    return Promise.resolve({
+      itens: filtrados.slice(inicio, inicio + filtro.tamanho),
+      total: filtrados.length,
+    });
   }
   async inserir(usuario: Usuario): Promise<void> {
     if ((await this.buscarPorEmail(usuario.email)) !== null)
@@ -679,6 +696,7 @@ export interface DadosUsuarioTeste {
   documento?: string | null;
   emailConfirmado?: boolean;
   bloqueado?: boolean;
+  perfilPlataforma?: 'SUPER_ADMIN' | 'SUPORTE';
 }
 
 export const SENHA_VALIDA = 'senha-forte-de-teste';
@@ -695,10 +713,12 @@ export function semearUsuario(falsos: FalsosIdentidade, dados: DadosUsuarioTeste
     documento: documento === null ? null : Documento.criar(documento),
     emailConfirmadoEm: dados.emailConfirmado === false ? null : AGORA_INICIAL,
     status: dados.bloqueado === true ? 'BLOQUEADO' : 'ATIVO',
-    perfilPlataforma: null,
+    perfilPlataforma: dados.perfilPlataforma ?? null,
     criadoEm: AGORA_INICIAL,
     atualizadoEm: AGORA_INICIAL,
     ultimoLoginEm: null,
+    bloqueadoEm: dados.bloqueado === true ? AGORA_INICIAL : null,
+    bloqueioMotivo: dados.bloqueado === true ? 'Bloqueio de teste' : null,
   });
   falsos.usuarios.porId.set(usuario.id, usuario);
   return usuario;

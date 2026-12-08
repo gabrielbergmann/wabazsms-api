@@ -32,6 +32,7 @@ const producaoValida = (): Record<string, string> => ({
   MERCADO_PAGO_APLICACAO_ID: '1234567890',
   TERMOS_VERSAO_ATUAL: '2026-12-03',
   TERMOS_URL: 'https://wabazsms.exemplo.dev/termos',
+  LANDING_DOMINIO_BASE: 'lp.cronn.dev',
 });
 
 function nomesComErro(variaveis: Record<string, string>): readonly string[] {
@@ -223,5 +224,140 @@ describe('validarAmbiente', () => {
         'MERCADO_PAGO_PIX_EXPIRACAO',
       ]);
     }
+  });
+
+  it('spec 007: Meta desativada por padrao, com os padroes da spec', () => {
+    const local = validarAmbiente({});
+    expect(local.META_APP_ID).toBeUndefined();
+    expect(local.META_GRAPH_VERSAO).toBe('v27.0');
+    expect(local.META_GRAPH_URL_BASE).toBe('https://graph.facebook.com');
+    expect(local.META_EMBEDDED_SIGNUP_VERSAO).toBe('v4');
+    expect(local.META_HTTP_TEMPO_LIMITE_MS).toBe(10000);
+    expect(local.META_SINCRONIZACAO_INTERVALO_MS).toBe(21600000);
+    expect(local.META_ATIVACAO_TENTATIVAS).toBe(5);
+    expect(local.LIMITE_META_POR_MINUTO).toBe(10);
+  });
+
+  it('spec 007 (RF01): as tres credenciais da Meta juntas, com o token do webhook', () => {
+    const credenciais = {
+      META_APP_ID: '1234567890',
+      META_APP_SECRET: 'segredo-do-app',
+      META_CONFIG_ID: '9876543210',
+    };
+    expect(nomesComErro({ META_APP_ID: '1234567890' })).toEqual(['META_APP_ID']);
+    expect(nomesComErro({ META_APP_SECRET: 'segredo', META_CONFIG_ID: '1' })).toEqual([
+      'META_APP_ID',
+    ]);
+    expect(nomesComErro(credenciais)).toEqual(['META_WEBHOOK_TOKEN_VERIFICACAO']);
+    const completo = validarAmbiente({
+      ...credenciais,
+      META_WEBHOOK_TOKEN_VERIFICACAO: 'token-de-verificacao-16',
+    });
+    expect(completo.META_APP_ID).toBe('1234567890');
+  });
+
+  it('spec 007: formato das variaveis da Meta e https em producao', () => {
+    expect(nomesComErro({ META_APP_ID: 'abc' })).toContain('META_APP_ID');
+    expect(nomesComErro({ META_GRAPH_VERSAO: '27' })).toEqual(['META_GRAPH_VERSAO']);
+    expect(nomesComErro({ META_EMBEDDED_SIGNUP_VERSAO: 'v3' })).toEqual([
+      'META_EMBEDDED_SIGNUP_VERSAO',
+    ]);
+    expect(nomesComErro({ META_WEBHOOK_TOKEN_VERIFICACAO: 'curto' })).toEqual([
+      'META_WEBHOOK_TOKEN_VERIFICACAO',
+    ]);
+    expect(nomesComErro({ META_GRAPH_URL_BASE: 'http://localhost:9999' })).toEqual([]);
+    expect(
+      nomesComErro({ ...producaoValida(), META_GRAPH_URL_BASE: 'http://localhost:9999' }),
+    ).toEqual(['META_GRAPH_URL_BASE']);
+  });
+
+  it('spec 008: padroes das landings, com o dominio local em lp.localhost', () => {
+    const local = validarAmbiente({});
+    expect(local.LANDING_DOMINIO_BASE).toBe('lp.localhost');
+    expect(local.LANDING_URL_PROTOCOLO).toBe('http');
+    expect(local.LANDING_URL_PORTA).toBe(3333);
+    expect(local.LANDING_PREVIA_VALIDADE_SEGUNDOS).toBe(1800);
+    expect(local.LANDING_AVISO_ANTECEDENCIA_MS).toBe(21_600_000);
+    expect(local.LANDING_RENOVACAO_JANELA_DIAS).toBe(7);
+    expect(local.LANDING_RETENCAO_DIAS).toBe(30);
+    expect(local.LANDING_VARREDURA_MS).toBe(300_000);
+    expect(local.LANDING_MAXIMO_POR_ORGANIZACAO).toBe(20);
+    expect(local.LIMITE_LANDING_IMAGENS_POR_MINUTO).toBe(30);
+    expect(local.LIMITE_LANDING_PUBLICA_POR_MINUTO).toBe(120);
+    expect(local.IMAGEM_TAMANHO_MAXIMO_BYTES).toBe(5_242_880);
+    expect(local.IMAGEM_DIMENSAO_MAXIMA_PIXELS).toBe(4000);
+    expect(validarAmbiente({ LANDING_DOMINIO_BASE: 'LP.Exemplo.dev' }).LANDING_DOMINIO_BASE).toBe(
+      'lp.exemplo.dev',
+    );
+
+    const producao = validarAmbiente(producaoValida());
+    expect(producao.LANDING_URL_PROTOCOLO).toBe('https');
+    expect(producao.LANDING_URL_PORTA).toBeUndefined();
+  });
+
+  it('spec 008: dominio das landings obrigatorio em producao, valido e isolado do app', () => {
+    const semDominio = Object.fromEntries(
+      Object.entries(producaoValida()).filter(([nome]) => nome !== 'LANDING_DOMINIO_BASE'),
+    );
+    expect(nomesComErro(semDominio)).toEqual(['LANDING_DOMINIO_BASE']);
+    expect(nomesComErro({ LANDING_DOMINIO_BASE: 'localhost' })).toEqual(['LANDING_DOMINIO_BASE']);
+    expect(nomesComErro({ LANDING_DOMINIO_BASE: 'lp_x.localhost' })).toEqual([
+      'LANDING_DOMINIO_BASE',
+    ]);
+    expect(nomesComErro({ ...producaoValida(), LANDING_DOMINIO_BASE: 'sms.cronn.dev' })).toEqual([
+      'LANDING_DOMINIO_BASE',
+    ]);
+    expect(
+      nomesComErro({ ...producaoValida(), LANDING_DOMINIO_BASE: 'app.sms.cronn.dev' }),
+    ).toEqual(['LANDING_DOMINIO_BASE']);
+    expect(nomesComErro({ ...producaoValida(), LANDING_URL_PROTOCOLO: 'http' })).toEqual([
+      'LANDING_URL_PROTOCOLO',
+    ]);
+    expect(nomesComErro({ LANDING_URL_PROTOCOLO: 'ftp' })).toEqual(['LANDING_URL_PROTOCOLO']);
+    expect(nomesComErro({ IMAGEM_TAMANHO_MAXIMO_BYTES: '0' })).toEqual([
+      'IMAGEM_TAMANHO_MAXIMO_BYTES',
+    ]);
+  });
+  it('spec 009: padroes da API publica e dos webhooks, com rede privada so fora de producao', () => {
+    const local = validarAmbiente({});
+    expect(local.API_CHAVES_MAXIMO_POR_ORGANIZACAO).toBe(20);
+    expect(local.LIMITE_API_PUBLICA_FALHAS_POR_MINUTO).toBe(30);
+    expect(local.WEBHOOKS_MAXIMO_POR_ORGANIZACAO).toBe(10);
+    expect(local.WEBHOOKS_TEMPO_LIMITE_MS).toBe(10_000);
+    expect(local.WEBHOOKS_TENTATIVAS).toBe(8);
+    expect(local.WEBHOOKS_ATRASO_INICIAL_MS).toBe(30_000);
+    expect(local.WEBHOOKS_FALHAS_PARA_DESATIVAR).toBe(10);
+    expect(local.WEBHOOKS_RETENCAO_DIAS).toBe(30);
+    expect(local.WEBHOOKS_CONCORRENCIA).toBe(10);
+    expect(local.WEBHOOKS_PERMITIR_REDE_PRIVADA).toBe(false);
+    expect(
+      validarAmbiente({ WEBHOOKS_PERMITIR_REDE_PRIVADA: 'true' }).WEBHOOKS_PERMITIR_REDE_PRIVADA,
+    ).toBe(true);
+
+    expect(validarAmbiente(producaoValida()).WEBHOOKS_PERMITIR_REDE_PRIVADA).toBe(false);
+    expect(nomesComErro({ ...producaoValida(), WEBHOOKS_PERMITIR_REDE_PRIVADA: 'true' })).toEqual([
+      'WEBHOOKS_PERMITIR_REDE_PRIVADA',
+    ]);
+    expect(nomesComErro({ WEBHOOKS_TENTATIVAS: '0' })).toEqual(['WEBHOOKS_TENTATIVAS']);
+    expect(nomesComErro({ WEBHOOKS_PERMITIR_REDE_PRIVADA: 'talvez' })).toEqual([
+      'WEBHOOKS_PERMITIR_REDE_PRIVADA',
+    ]);
+  });
+
+  it('spec 010: limite da plataforma por usuario e teto do ajuste manual', () => {
+    const local = validarAmbiente({});
+    expect(local.LIMITE_PLATAFORMA_POR_MINUTO).toBe(60);
+    expect(local.PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS).toBe(1_000_000n);
+    expect(validarAmbiente(producaoValida()).PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS).toBe(1_000_000n);
+    expect(
+      validarAmbiente({ PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS: '500000' })
+        .PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS,
+    ).toBe(500_000n);
+    expect(nomesComErro({ PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS: '0' })).toEqual([
+      'PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS',
+    ]);
+    expect(nomesComErro({ LIMITE_PLATAFORMA_POR_MINUTO: '0' })).toEqual([
+      'LIMITE_PLATAFORMA_POR_MINUTO',
+    ]);
   });
 });

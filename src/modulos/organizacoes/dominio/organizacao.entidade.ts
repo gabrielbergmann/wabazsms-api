@@ -12,6 +12,9 @@ export interface PropsOrganizacao {
   emailContato: string;
   telefone: string | null;
   status: StatusOrganizacao;
+  /** Bloqueio pela plataforma (spec 010, RF19); nulos quando `ATIVA`. */
+  bloqueadaEm: Date | null;
+  bloqueioMotivo: string | null;
   criadaPorUsuarioId: string;
   criadoEm: Date;
   atualizadoEm: Date;
@@ -50,6 +53,8 @@ export class Organizacao {
       emailContato: nova.emailContato,
       telefone: null,
       status: 'ATIVA',
+      bloqueadaEm: null,
+      bloqueioMotivo: null,
       criadaPorUsuarioId: nova.criadaPorUsuarioId,
       criadoEm: nova.agora,
       atualizadoEm: nova.agora,
@@ -68,6 +73,36 @@ export class Organizacao {
   }
   get status(): StatusOrganizacao {
     return this.props.status;
+  }
+  get bloqueadaEm(): Date | null {
+    return this.props.bloqueadaEm;
+  }
+  get bloqueioMotivo(): string | null {
+    return this.props.bloqueioMotivo;
+  }
+
+  /** Bloqueia pela plataforma (spec 010, RF19); devolve `false` se já estava bloqueada. */
+  bloquear(motivo: string, agora: Date): boolean {
+    if (this.props.status === 'BLOQUEADA') return false;
+    Object.assign(this.props, {
+      status: 'BLOQUEADA',
+      bloqueadaEm: agora,
+      bloqueioMotivo: motivo,
+      atualizadoEm: agora,
+    });
+    return true;
+  }
+
+  /** Volta a `ATIVA` (spec 010, RF19); devolve `false` se já estava ativa. */
+  desbloquear(agora: Date): boolean {
+    if (this.props.status === 'ATIVA') return false;
+    Object.assign(this.props, {
+      status: 'ATIVA',
+      bloqueadaEm: null,
+      bloqueioMotivo: null,
+      atualizadoEm: agora,
+    });
+    return true;
   }
 
   /**

@@ -19,6 +19,11 @@ import { EncerrarTentativaPeloProvedorCasoDeUso } from './aplicacao/casos-de-uso
 import { GerarTokenWebhookOnlineSimCasoDeUso } from './aplicacao/casos-de-uso/gerar-token-webhook-onlinesim.caso-de-uso';
 import { LimparCodigosAntigosCasoDeUso } from './aplicacao/casos-de-uso/limpar-codigos-antigos.caso-de-uso';
 import { ListarProvedoresCasoDeUso } from './aplicacao/casos-de-uso/listar-provedores.caso-de-uso';
+import { ResumirProvedoresPeriodoCasoDeUso } from './aplicacao/casos-de-uso/resumir-provedores-periodo.caso-de-uso';
+import { ResumirTentativasPorPedidosCasoDeUso } from './aplicacao/casos-de-uso/resumir-tentativas-por-pedidos.caso-de-uso';
+import { SolicitarAtualizacaoSaldoCasoDeUso } from './aplicacao/casos-de-uso/solicitar-atualizacao-saldo.caso-de-uso';
+import { AGENDADOR_SALDO } from './aplicacao/portas/agendador-saldo.porta';
+import { AgendadorSaldoBullmq } from './infraestrutura/filas/agendador-saldo.redis';
 import { ListarTentativasDoPedidoCasoDeUso } from './aplicacao/casos-de-uso/listar-tentativas-do-pedido.caso-de-uso';
 import { ListarTentativasCasoDeUso } from './aplicacao/casos-de-uso/listar-tentativas.caso-de-uso';
 import { PedirNovoSmsCasoDeUso } from './aplicacao/casos-de-uso/pedir-novo-sms.caso-de-uso';
@@ -151,6 +156,7 @@ function opcoesFilas(config: Config): OpcoesFilasProvedores {
     { provide: DEDUPLICADOR_WEBHOOK, useClass: DeduplicadorWebhookRedis },
     { provide: ARMAZENAMENTO_SIMULADO, useClass: ArmazenamentoSimuladoRedis },
     { provide: AGENDADOR_TENTATIVAS, useClass: AgendadorTentativasBullmq },
+    { provide: AGENDADOR_SALDO, useClass: AgendadorSaldoBullmq },
     { provide: VALIDADOR_CONFIGURACAO, useClass: ValidadorConfiguracaoZod },
     { provide: REGISTRO_PROVEDORES, useClass: RegistroProvedores },
     { provide: TOKEN_WEBHOOK, useClass: TokenWebhookCripto },
@@ -185,6 +191,9 @@ function opcoesFilas(config: Config): OpcoesFilasProvedores {
     RegistrarSucessoProvedorCasoDeUso,
     SolicitarNumeroCasoDeUso,
     VarrerTentativasCasoDeUso,
+    SolicitarAtualizacaoSaldoCasoDeUso,
+    ResumirProvedoresPeriodoCasoDeUso,
+    ResumirTentativasPorPedidosCasoDeUso,
     AgendadorRotinasProvedores,
     ConsultaProvedoresProcessador,
     OfertasProvedoresProcessador,
@@ -210,6 +219,10 @@ function opcoesFilas(config: Config): OpcoesFilasProvedores {
     ListarTentativasCasoDeUso,
     ConsultarCustosPorPedidosCasoDeUso,
     AtualizarSaldosCasoDeUso,
+    // Plataforma (spec 010).
+    SolicitarAtualizacaoSaldoCasoDeUso,
+    ResumirProvedoresPeriodoCasoDeUso,
+    ResumirTentativasPorPedidosCasoDeUso,
   ],
 })
 export class ProvedoresModulo {}

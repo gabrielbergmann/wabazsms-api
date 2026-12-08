@@ -4,13 +4,15 @@ import {
   Prisma,
 } from '../../../../compartilhado/infraestrutura/prisma/gerado/client';
 import { TransacaoPrisma } from '../../../../compartilhado/infraestrutura/prisma/transacao.prisma';
+import { Dinheiro } from '../../../../compartilhado/dominio/dinheiro';
 import type {
   FiltroLancamentos,
   LancamentoRepositorio,
   PaginaLancamentos,
+  SomaLancamentos,
 } from '../../aplicacao/portas/lancamento.repositorio';
 import { CarteiraErros } from '../../dominio/carteira.erros';
-import type { Lancamento } from '../../dominio/lancamento.entidade';
+import type { Lancamento, TipoLancamento } from '../../dominio/lancamento.entidade';
 import type { ReferenciaLancamento } from '../../dominio/referencia-lancamento';
 import { lancamentoDaLinha, linhaDoLancamento } from './lancamento.mapeador';
 
@@ -76,6 +78,25 @@ export class LancamentoRepositorioPrisma implements LancamentoRepositorio {
       this.transacao.cliente.lancamento.count({ where }),
     ]);
     return { itens: linhas.map(lancamentoDaLinha), total };
+  }
+
+  /** Agregação no banco com o índice `lancamentos_tipo_criado_idx` (spec 010, RNF02). */
+  async somarPeriodo(inicio: Date, fim: Date): Promise<SomaLancamentos[]> {
+    const linhas = await this.transacao.cliente.$queryRaw<
+      { tipo: TipoLancamento; referencia_tipo: string; credito: boolean; total: bigint }[]
+    >`
+      SELECT tipo, referencia_tipo, (efeito_disponivel_centavos > 0) AS credito,
+             sum(valor_centavos)::bigint AS total
+      FROM lancamentos
+      WHERE tipo IN ('CAPTURA', 'ESTORNO', 'AJUSTE')
+        AND criado_em >= ${inicio} AND criado_em < ${fim}
+      GROUP BY tipo, referencia_tipo, (efeito_disponivel_centavos > 0)`;
+    return linhas.map((linha) => ({
+      tipo: linha.tipo,
+      referenciaTipo: linha.referencia_tipo,
+      credito: linha.credito,
+      total: Dinheiro.deCentavos(linha.total),
+    }));
   }
 
   contar(filtro: FiltroLancamentos): Promise<number> {

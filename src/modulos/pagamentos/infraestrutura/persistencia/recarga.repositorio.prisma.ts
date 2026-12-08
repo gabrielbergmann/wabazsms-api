@@ -8,6 +8,7 @@ import { TransacaoPrisma } from '../../../../compartilhado/infraestrutura/prisma
 import type {
   FiltroRecargas,
   RecargaRepositorio,
+  ResumoRecargas,
 } from '../../aplicacao/portas/recarga.repositorio';
 import { type AdaptadorPix, Recarga } from '../../dominio/recarga.entidade';
 
@@ -98,6 +99,14 @@ export class RecargaRepositorioPrisma implements RecargaRepositorio {
     const where: Prisma.RecargaWhereInput = {
       ...(filtro.organizacaoId === null ? {} : { organizacaoId: filtro.organizacaoId }),
       ...(filtro.status === undefined ? {} : { status: filtro.status }),
+      ...(filtro.inicio === undefined && filtro.fim === undefined
+        ? {}
+        : {
+            criadoEm: {
+              ...(filtro.inicio === undefined ? {} : { gte: filtro.inicio }),
+              ...(filtro.fim === undefined ? {} : { lt: filtro.fim }),
+            },
+          }),
     };
     const [linhas, total] = await Promise.all([
       this.transacao.cliente.recarga.findMany({
@@ -109,6 +118,18 @@ export class RecargaRepositorioPrisma implements RecargaRepositorio {
       this.transacao.cliente.recarga.count({ where }),
     ]);
     return { itens: linhas.map(recargaDaLinha), total };
+  }
+
+  async resumirConfirmadas(inicio: Date, fim: Date): Promise<ResumoRecargas> {
+    const resultado = await this.transacao.cliente.recarga.aggregate({
+      where: { status: 'CONFIRMADA', confirmadaEm: { gte: inicio, lt: fim } },
+      _count: { _all: true },
+      _sum: { valorCentavos: true },
+    });
+    return {
+      quantidade: resultado._count._all,
+      valorCentavos: resultado._sum.valorCentavos ?? 0n,
+    };
   }
 
   async pendentesMaisAntigas(limite: number): Promise<Recarga[]> {

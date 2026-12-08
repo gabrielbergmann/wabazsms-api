@@ -49,7 +49,8 @@ export class SessaoGuarda implements CanActivate {
       this.logger.error({ rota: `${req.method} ${req.path}` }, 'rota sem politica de acesso');
       throw rotaSemPolitica();
     }
-    if (politica === 'PUBLICA') return true;
+    // Rotas da API pública (spec 009) autenticam só pela chave, na guarda própria (RF12).
+    if (politica === 'PUBLICA' || politica === 'CHAVE_API') return true;
 
     // Chave de API (Bearer) é da guarda da API pública (spec 009): nunca usa o cookie.
     if (req.get('authorization')?.toLowerCase().startsWith('bearer ') === true) {

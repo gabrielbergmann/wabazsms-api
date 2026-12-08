@@ -36,6 +36,7 @@ describe('administração de provedores (contratos da 010)', () => {
       credencialConfigurada: true,
       segredoWebhookConfigurado: true,
       configuracao: { protocolo: 'CHIPSMS', servico: 'wa' },
+      atualizadoEm: amb.relogio.agora(),
     });
     const salvo = amb.provedores.porCodigo('CHIPSMS');
     expect(salvo.dados.credencialCifrada).toBe(

@@ -15,6 +15,23 @@ export const OrganizacoesErros = {
       mensagemUsuario: 'O seu perfil não permite esta ação. Fale com o Admin da organização.',
       contexto,
     }),
+  /** Rota `/v1/plataforma` sem perfil de plataforma (spec 010, RF02). */
+  plataformaAcessoNegado: (contexto: Record<string, unknown> = {}): ErroDominio =>
+    new ErroDominio({
+      codigo: 'PLATAFORMA_ACESSO_NEGADO',
+      tipo: 'PROIBIDO',
+      mensagemUsuario: 'Esta área é só da equipe do WabazSMS.',
+      contexto,
+    }),
+  /** Perfil de plataforma sem a permissão de escrita, ex.: Suporte (spec 010, RF03). */
+  plataformaSomenteLeitura: (contexto: Record<string, unknown> = {}): ErroDominio =>
+    new ErroDominio({
+      codigo: 'PLATAFORMA_SOMENTE_LEITURA',
+      tipo: 'PROIBIDO',
+      mensagemUsuario:
+        'O seu perfil só pode consultar. Peça a um Super Admin para fazer esta ação.',
+      contexto,
+    }),
   segundoFatorObrigatorio: (): ErroDominio =>
     new ErroDominio({
       codigo: 'ACESSO_SEGUNDO_FATOR_OBRIGATORIO',

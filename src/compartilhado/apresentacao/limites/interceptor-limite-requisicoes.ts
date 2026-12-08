@@ -18,14 +18,24 @@ import type { Ambiente } from '../../infraestrutura/config/ambiente.esquema';
 import { type ContextoRequisicao, obterContextoRequisicao } from '../contexto-requisicao';
 import { METADADO_LIMITE, type PoliticaLimite } from './limitar-requisicoes.decorator';
 
-const JANELA_SEGUNDOS = 60;
+/** Janela das políticas do DP-22: um minuto. */
+export const JANELA_LIMITE_SEGUNDOS = 60;
+
+const POR_ORGANIZACAO: ReadonlySet<PoliticaLimite> = new Set([
+  'financeiro',
+  'meta',
+  'landingImagens',
+]);
 
 function identificador(politica: PoliticaLimite, contexto: ContextoRequisicao): string {
-  if (politica === 'financeiro' && contexto.organizacaoId !== undefined) {
+  if (POR_ORGANIZACAO.has(politica) && contexto.organizacaoId !== undefined) {
     return contexto.organizacaoId;
   }
   if (politica === 'apiPublica' && contexto.chaveApiId !== undefined) {
     return contexto.chaveApiId;
+  }
+  if (politica === 'plataforma' && contexto.usuarioId !== undefined) {
+    return `usuario:${contexto.usuarioId}`;
   }
   return `ip:${contexto.ip}`;
 }
@@ -44,6 +54,10 @@ export class InterceptorLimiteRequisicoes implements NestInterceptor {
       autenticacao: config.get('LIMITE_AUTENTICACAO_POR_MINUTO', { infer: true }),
       financeiro: config.get('LIMITE_FINANCEIRO_POR_MINUTO', { infer: true }),
       apiPublica: config.get('LIMITE_API_PUBLICA_POR_MINUTO', { infer: true }),
+      meta: config.get('LIMITE_META_POR_MINUTO', { infer: true }),
+      landingImagens: config.get('LIMITE_LANDING_IMAGENS_POR_MINUTO', { infer: true }),
+      landingPublica: config.get('LIMITE_LANDING_PUBLICA_POR_MINUTO', { infer: true }),
+      plataforma: config.get('LIMITE_PLATAFORMA_POR_MINUTO', { infer: true }),
     };
   }
 
@@ -59,7 +73,9 @@ export class InterceptorLimiteRequisicoes implements NestInterceptor {
     const res = http.getResponse<Response>();
     const chave = `${politica}:${identificador(politica, contexto)}`;
 
-    return from(this.limitador.consumir(chave, this.limites[politica], JANELA_SEGUNDOS)).pipe(
+    return from(
+      this.limitador.consumir(chave, this.limites[politica], JANELA_LIMITE_SEGUNDOS),
+    ).pipe(
       switchMap((resultado) => {
         if (!resultado.permitido) {
           res.setHeader('Retry-After', String(resultado.reiniciaEmSegundos));

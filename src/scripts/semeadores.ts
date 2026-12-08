@@ -5,6 +5,7 @@ import { UsuariosLocaisSemeador } from '../modulos/identidade/infraestrutura/usu
 import { NotificacoesLocaisSemeador } from '../modulos/notificacoes/infraestrutura/notificacoes-locais.semeador';
 import { EquipeLocalSemeador } from '../modulos/organizacoes/infraestrutura/equipe-local.semeador';
 import { RecargasLocaisSemeador } from '../modulos/pagamentos/infraestrutura/recargas-locais.semeador';
+import { PrecosLocaisSemeador } from '../modulos/pedidos/infraestrutura/precos-locais.semeador';
 import { ProvedoresSemeador } from '../modulos/provedores/infraestrutura/provedores.semeador';
 
 /**
@@ -19,4 +20,5 @@ export const SEMEADORES: readonly Semeador[] = [
   new ProvedoresSemeador(),
   new CarteiraLocalSemeador(),
   new RecargasLocaisSemeador(),
+  new PrecosLocaisSemeador(),
 ];

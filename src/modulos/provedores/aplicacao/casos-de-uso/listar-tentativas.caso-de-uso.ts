@@ -25,6 +25,8 @@ export interface ListarTentativasEntrada {
   de?: Date;
   ate?: Date;
   organizacaoId?: string;
+  /** Spec 010 (RF21): tentativas de um pedido. */
+  pedidoId?: string;
 }
 
 /** Linha do painel de tentativas (010): inclui provedor e custos, nunca o código do SMS. */
@@ -135,5 +137,6 @@ function validar(entrada: ListarTentativasEntrada): FiltroTentativas {
   if (entrada.de !== undefined) filtro.de = entrada.de;
   if (entrada.ate !== undefined) filtro.ate = entrada.ate;
   if (entrada.organizacaoId !== undefined) filtro.organizacaoId = entrada.organizacaoId;
+  if (entrada.pedidoId !== undefined) filtro.pedidoId = entrada.pedidoId;
   return filtro;
 }

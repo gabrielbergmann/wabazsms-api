@@ -29,6 +29,7 @@ model Recarga {
   @@unique([adaptador, referenciaGateway], map: "recargas_adaptador_referencia_uq")
   @@index([organizacaoId, criadoEm(sort: Desc)], map: "recargas_organizacao_criado_idx")
   @@index([usuarioId], map: "recargas_usuario_idx")
+  @@index([status, criadoEm(sort: Desc)], map: "recargas_status_criado_idx")
   @@map("recargas")
 }
 

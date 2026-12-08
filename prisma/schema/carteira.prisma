@@ -40,7 +40,10 @@ model Lancamento {
   carteira Carteira @relation(fields: [carteiraId], references: [id])
 
   @@unique([carteiraId, sequencia], map: "lancamentos_carteira_sequencia_uq")
-  @@unique([tipo, referenciaTipo, referenciaId], map: "lancamentos_tipo_referencia_uq")
+  // Unicidade (tipo, referencia_tipo, referencia_id) só para tipo <> 'ESTORNO' (spec 010,
+  // ADR-004: vários estornos por pedido). Índice único parcial escrito à mão na migração
+  // 20261207220000_administracao; o Prisma não expressa índice parcial.
+  @@index([tipo, criadoEm], map: "lancamentos_tipo_criado_idx")
   @@index([carteiraId, criadoEm(sort: Desc)], map: "lancamentos_carteira_criado_idx")
   @@index([organizacaoId, tipo, criadoEm], map: "lancamentos_organizacao_tipo_criado_idx")
   @@index([referenciaTipo, referenciaId], map: "lancamentos_referencia_idx")
