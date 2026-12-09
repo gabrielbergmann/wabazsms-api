@@ -19,7 +19,7 @@ describe('EnviarEmailProcessador e FilaEmailBullmq', () => {
       },
     };
     const processador = new EnviarEmailProcessador(
-      new EnviarEmailCasoDeUso(new CifradorFalso(), enviador),
+      new EnviarEmailCasoDeUso(new CifradorFalso(), enviador, {}),
       logger,
     );
     const data: TarefaEmail = {

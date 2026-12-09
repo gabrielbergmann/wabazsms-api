@@ -9,6 +9,7 @@ import { ServidorHttpFalso } from '../../../test/falsos/servidor-http-falso';
 import { criarAplicacao } from '../../../test/integracao/criar-aplicacao';
 import { http } from '../../../test/integracao/http';
 import { limparBanco } from '../../../test/integracao/limpar-banco';
+import { pararWorker } from '../../../test/integracao/parar-worker';
 import { Dinheiro } from '../../compartilhado/dominio/dinheiro';
 import { PrismaServico } from '../../compartilhado/infraestrutura/prisma/prisma.servico';
 import { AceitarTermosCasoDeUso } from '../carteira/aplicacao/casos-de-uso/aceitar-termos.caso-de-uso';
@@ -88,7 +89,7 @@ describe('pagamentos (integração com PostgreSQL, Redis e Mercado Pago falso)',
       ],
     );
     // Worker parado: os jobs ficam na fila para o teste executar à mão.
-    await app.get(PagamentosProcessador).worker.pause(true);
+    await pararWorker(app.get(PagamentosProcessador));
     prisma = app.get(PrismaServico);
     fila = app.get<Queue>(getQueueToken(FILA_PAGAMENTOS_CONCILIACAO));
     app.get(EventEmitter2).on(RecargaConfirmadaEvento.NOME, (evento: RecargaConfirmadaEvento) => {

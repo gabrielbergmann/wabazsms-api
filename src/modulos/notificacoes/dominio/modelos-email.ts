@@ -44,27 +44,101 @@ function escapar(texto: string): string {
 const RODAPE =
   'Se você não reconhece esta ação, troque a sua senha e fale com o suporte do WabazSMS.';
 
+const AVISO_AUTOMATICO = 'Este é um e-mail automático do WabazSMS. Não responda a esta mensagem.';
+const EMPRESA = 'Cronn Tecnologia Ltda';
+
+/** Identidade visual do e-mail. Sem `logoUrl`, o cabeçalho mostra só o nome do produto. */
+export interface MarcaEmail {
+  /** Endereço absoluto do PNG do símbolo (clientes de e-mail não exibem SVG). */
+  logoUrl?: string;
+}
+
+/** Cores do app e da landing (tokens `--cor-*`), repetidas aqui porque e-mail só aceita estilo inline. */
+const COR = {
+  fundo: '#f5f5f3',
+  superficie: '#ffffff',
+  borda: '#e8e7e3',
+  texto: '#171716',
+  texto2: '#55554f',
+  texto3: '#8b8a84',
+  destaque: '#0f7a52',
+  destaqueTexto: '#0b5a3c',
+} as const;
+
+const FONTE = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+
+interface ConteudoEmail {
+  assunto: string;
+  saudacao: string;
+  paragrafos: readonly string[];
+  acao?: { rotulo: string; link: string } | undefined;
+}
+
+function cabecalhoHtml(marca: MarcaEmail): string {
+  const nome = `<span style="font-family:${FONTE};font-size:18px;line-height:28px;font-weight:800;letter-spacing:-0.02em;color:${COR.texto};">WabazSMS</span>`;
+  if (marca.logoUrl === undefined) return nome;
+  // `alt` vazio: o nome do produto já está ao lado, em texto (imagem bloqueada não some com ele).
+  return [
+    '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>',
+    `<td style="padding-right:10px;vertical-align:middle;"><img src="${escapar(marca.logoUrl)}" width="28" height="28" alt="" style="display:block;border:0;outline:none;width:28px;height:28px;"></td>`,
+    `<td style="vertical-align:middle;">${nome}</td>`,
+    '</tr></table>',
+  ].join('');
+}
+
+function botaoHtml(acao: { rotulo: string; link: string }): string {
+  const link = escapar(acao.link);
+  return [
+    '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr>',
+    `<td style="border-radius:8px;background-color:${COR.destaque};">`,
+    `<a href="${link}" target="_blank" style="display:inline-block;padding:12px 24px;font-family:${FONTE};font-size:15px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px;">${escapar(acao.rotulo)}</a>`,
+    '</td></tr></table>',
+    `<p style="margin:0 0 8px;font-family:${FONTE};font-size:13px;line-height:20px;color:${COR.texto2};">Se o botão não abrir, copie este endereço no navegador:</p>`,
+    `<p style="margin:0;font-family:${FONTE};font-size:13px;line-height:20px;word-break:break-all;"><a href="${link}" target="_blank" style="color:${COR.destaqueTexto};text-decoration:underline;">${link}</a></p>`,
+  ].join('');
+}
+
+/** Layout único dos e-mails: tabelas e estilo inline, que todo cliente de e-mail respeita. */
+function layoutHtml(conteudo: ConteudoEmail, marca: MarcaEmail): string {
+  const paragrafos = conteudo.paragrafos.map(
+    (paragrafo) =>
+      `<p style="margin:0 0 16px;font-family:${FONTE};font-size:15px;line-height:24px;color:${COR.texto};">${escapar(paragrafo)}</p>`,
+  );
+  const previa = conteudo.paragrafos[0] ?? conteudo.assunto;
+  return [
+    '<!doctype html><html lang="pt-BR"><head>',
+    '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">',
+    `<title>${escapar(conteudo.assunto)}</title>`,
+    '</head>',
+    `<body style="margin:0;padding:0;background-color:${COR.fundo};">`,
+    // Prévia na lista da caixa de entrada; invisível no corpo.
+    `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapar(previa)}</div>`,
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${COR.fundo};"><tr>`,
+    '<td align="center" style="padding:32px 16px;">',
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">',
+    `<tr><td style="padding:0 4px 20px;">${cabecalhoHtml(marca)}</td></tr>`,
+    `<tr><td style="background-color:${COR.superficie};border:1px solid ${COR.borda};border-radius:12px;padding:32px;">`,
+    `<p style="margin:0 0 16px;font-family:${FONTE};font-size:17px;line-height:26px;font-weight:600;color:${COR.texto};">${escapar(conteudo.saudacao)}</p>`,
+    ...paragrafos,
+    ...(conteudo.acao === undefined ? [] : [botaoHtml(conteudo.acao)]),
+    `<p style="margin:24px 0 0;padding-top:20px;border-top:1px solid ${COR.borda};font-family:${FONTE};font-size:13px;line-height:20px;color:${COR.texto2};">${escapar(RODAPE)}</p>`,
+    '</td></tr>',
+    `<tr><td align="center" style="padding:20px 4px 0;font-family:${FONTE};font-size:12px;line-height:18px;color:${COR.texto3};">${escapar(AVISO_AUTOMATICO)}<br>${escapar(EMPRESA)}</td></tr>`,
+    '</table></td></tr></table>',
+    '</body></html>',
+  ].join('');
+}
+
 function montar(
+  marca: MarcaEmail,
   tipo: string,
   assunto: string,
   saudacao: string,
   paragrafos: readonly string[],
   acao?: { rotulo: string; link: string },
 ): EmailRenderizado {
-  const blocosHtml = paragrafos.map((paragrafo) => `<p>${escapar(paragrafo)}</p>`);
-  if (acao !== undefined) {
-    blocosHtml.push(
-      `<p><a href="${escapar(acao.link)}">${escapar(acao.rotulo)}</a></p>`,
-      `<p>Se o botão não abrir, copie este endereço no navegador:<br>${escapar(acao.link)}</p>`,
-    );
-  }
-  const html = [
-    '<!doctype html><html lang="pt-BR"><body>',
-    `<p>${escapar(saudacao)}</p>`,
-    ...blocosHtml,
-    `<p><small>${escapar(RODAPE)}</small></p>`,
-    '</body></html>',
-  ].join('');
+  const html = layoutHtml({ assunto, saudacao, paragrafos, acao }, marca);
   const texto = [
     saudacao,
     '',
@@ -72,6 +146,10 @@ function montar(
     ...(acao === undefined ? [] : ['', `${acao.rotulo}: ${acao.link}`]),
     '',
     RODAPE,
+    '',
+    '--',
+    AVISO_AUTOMATICO,
+    EMPRESA,
   ].join('\n');
   return { assunto, html, texto, tipo };
 }
@@ -90,11 +168,12 @@ const PERFIL_CONVITE: Readonly<Record<string, string>> = {
 };
 
 /** Convite para a organização (spec 003): quem recebe pode ainda não ter conta nem nome. */
-function renderizarConvite(parametros: ParametrosEmail): EmailRenderizado {
+function renderizarConvite(parametros: ParametrosEmail, marca: MarcaEmail): EmailRenderizado {
   const organizacao = obter(parametros, 'organizacao');
   const perfil = PERFIL_CONVITE[obter(parametros, 'perfil')];
   if (perfil === undefined) throw new ErroParametroEmail('parâmetro inválido: perfil');
   return montar(
+    marca,
     'convite',
     `Você foi convidado para ${organizacao} no WabazSMS`,
     'Olá.',
@@ -110,12 +189,14 @@ function renderizarConvite(parametros: ParametrosEmail): EmailRenderizado {
 export function renderizarEmail(
   modelo: ModeloEmail,
   parametros: ParametrosEmail,
+  marca: MarcaEmail = {},
 ): EmailRenderizado {
-  if (modelo === 'CONVITE') return renderizarConvite(parametros);
+  if (modelo === 'CONVITE') return renderizarConvite(parametros, marca);
   const saudacao = `Olá, ${obter(parametros, 'nome')}.`;
   switch (modelo) {
     case 'CONFIRMACAO_EMAIL':
       return montar(
+        marca,
         'confirmacao_email',
         'Confirme o seu e-mail no WabazSMS',
         saudacao,
@@ -124,6 +205,7 @@ export function renderizarEmail(
       );
     case 'REDEFINICAO_SENHA':
       return montar(
+        marca,
         'redefinicao_senha',
         'Redefina a sua senha do WabazSMS',
         saudacao,
@@ -134,13 +216,14 @@ export function renderizarEmail(
         { rotulo: 'Redefinir senha', link: obter(parametros, 'link') },
       );
     case 'SENHA_ALTERADA':
-      return montar('senha_alterada', 'A sua senha do WabazSMS foi alterada', saudacao, [
+      return montar(marca, 'senha_alterada', 'A sua senha do WabazSMS foi alterada', saudacao, [
         'A senha da sua conta foi alterada e todas as sessões abertas foram encerradas.',
       ]);
     case 'DOIS_FATORES_ALTERADO': {
       const descricao = DESCRICAO_ACAO_2FA[obter(parametros, 'acao')];
       if (descricao === undefined) throw new ErroParametroEmail('parâmetro inválido: acao');
       return montar(
+        marca,
         'dois_fatores_alterado',
         'Verificação em duas etapas alterada no WabazSMS',
         saudacao,
@@ -150,6 +233,7 @@ export function renderizarEmail(
     case 'RECARGA_CONFIRMADA': {
       const valor = obter(parametros, 'valor');
       return montar(
+        marca,
         'recarga_confirmada',
         `Recarga de ${valor} confirmada`,
         saudacao,

@@ -12,6 +12,7 @@ import { LimparNotificacoesAntigasCasoDeUso } from './aplicacao/casos-de-uso/lim
 import { ListarNotificacoesCasoDeUso } from './aplicacao/casos-de-uso/listar-notificacoes.caso-de-uso';
 import { MarcarNotificacaoLidaCasoDeUso } from './aplicacao/casos-de-uso/marcar-notificacao-lida.caso-de-uso';
 import { MarcarTodasNotificacoesLidasCasoDeUso } from './aplicacao/casos-de-uso/marcar-todas-notificacoes-lidas.caso-de-uso';
+import { MARCA_EMAIL, type MarcaEmail } from './aplicacao/marca-email';
 import { OPCOES_NOTIFICACOES, type OpcoesNotificacoes } from './aplicacao/opcoes-notificacoes';
 import { DESTINATARIOS_PORTA } from './aplicacao/portas/destinatarios.porta';
 import { FILA_EMAIL } from './aplicacao/portas/fila-email.porta';
@@ -48,6 +49,11 @@ function opcoesNotificacoes(config: Config): OpcoesNotificacoes {
   };
 }
 
+/** O símbolo do e-mail é servido pelo app (`wabazsms-app/public/email/logo.png`). */
+function marcaEmail(config: Config): MarcaEmail {
+  return { logoUrl: new URL('/email/logo.png', config.get('APP_URL', { infer: true })).toString() };
+}
+
 /**
  * Notificações: e-mail transacional (spec 002, fila `notificacoes-email`) e, na spec 003,
  * notificações no app, limpeza diária (fila `notificacoes-manutencao`) e o SSE
@@ -71,6 +77,7 @@ function opcoesNotificacoes(config: Config): OpcoesNotificacoes {
     { provide: FILA_EMAIL, useClass: FilaEmailBullmq },
     ...CASOS_DE_USO_NOTIFICACOES,
     { provide: OPCOES_NOTIFICACOES, inject: [ConfigService], useFactory: opcoesNotificacoes },
+    { provide: MARCA_EMAIL, inject: [ConfigService], useFactory: marcaEmail },
     { provide: NOTIFICACAO_REPOSITORIO, useClass: NotificacaoRepositorioPrisma },
     { provide: DESTINATARIOS_PORTA, useClass: DestinatariosAdaptador },
     { provide: VALIDADOR_SESSAO, useClass: ValidadorSessaoAdaptador },

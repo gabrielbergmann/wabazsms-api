@@ -285,7 +285,8 @@ export class NumerosFalsos implements NumerosPorta {
     this.contador += 1;
     const agora = this.relogio.agora();
     const tentativa: TentativaNumero = {
-      id: `tentativa-${String(this.contador)}`,
+      // UUID previsível: a coluna `pedidos.tentativa_atual_id` é `uuid` (integração).
+      id: `00000000-0000-4000-8000-${String(this.contador).padStart(12, '0')}`,
       pedidoId: solicitacao.pedidoId,
       ordem: solicitacao.ordemTentativa,
       status: 'AGUARDANDO_CODIGO',

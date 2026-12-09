@@ -4,6 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { NumerosFalsos } from '../../../test/falsos/pedidos';
 import { criarAplicacao } from '../../../test/integracao/criar-aplicacao';
 import { limparBanco } from '../../../test/integracao/limpar-banco';
+import { pararWorker } from '../../../test/integracao/parar-worker';
 import { Dinheiro } from '../../compartilhado/dominio/dinheiro';
 import { type ErroDominio } from '../../compartilhado/dominio/erro-dominio';
 import { PrismaServico } from '../../compartilhado/infraestrutura/prisma/prisma.servico';
@@ -47,8 +48,8 @@ describe('pedidos (integração com PostgreSQL e Redis)', () => {
         { provide: AgendadorRotinasPedidos, useValue: {} },
       ],
     );
-    await app.get(CicloPedidosProcessador).worker.pause(true);
-    await app.get(ManutencaoPedidosProcessador).worker.pause(true);
+    await pararWorker(app.get(CicloPedidosProcessador));
+    await pararWorker(app.get(ManutencaoPedidosProcessador));
     prisma = app.get(PrismaServico);
   });
 

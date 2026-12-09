@@ -13,6 +13,8 @@ class FilaMemoria implements FilaEmailPorta {
   }
 }
 
+const MARCA = { logoUrl: 'http://localhost:5180/email/logo.png' };
+
 class EnviadorMemoria {
   readonly mensagens: MensagemEmail[] = [];
   enviar(mensagem: MensagemEmail): Promise<{ idMensagem: string }> {
@@ -46,11 +48,12 @@ describe('fila de e-mail', () => {
     expect(JSON.stringify(item?.tarefa)).not.toContain('SEGREDO');
 
     const enviador = new EnviadorMemoria();
-    const enviar = new EnviarEmailCasoDeUso(cifrador, enviador);
+    const enviar = new EnviarEmailCasoDeUso(cifrador, enviador, MARCA);
     if (item === undefined) throw new Error('sem tarefa');
     expect(await enviar.executar(item)).toEqual({ idMensagem: 'm1' });
     expect(enviador.mensagens[0]?.para).toBe('ana@exemplo.com');
     expect(enviador.mensagens[0]?.texto).toContain('token=SEGREDO');
+    expect(enviador.mensagens[0]?.html).toContain('src="http://localhost:5180/email/logo.png"');
   });
 
   it('em rollback nada é enfileirado; sem parâmetros sensíveis não cifra nada', async () => {
@@ -80,7 +83,7 @@ describe('fila de e-mail', () => {
   });
 
   it('não decifra com o id de outro job nem aceita sensíveis fora do formato', async () => {
-    const enviar = new EnviarEmailCasoDeUso(cifrador, new EnviadorMemoria());
+    const enviar = new EnviarEmailCasoDeUso(cifrador, new EnviadorMemoria(), MARCA);
     const tarefa: TarefaEmail = {
       modelo: 'REDEFINICAO_SENHA',
       para: 'a@b.com',

@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { ArmazenamentoMemoria, dadosCompletos } from '../../../test/falsos/landings';
 import { http } from '../../../test/integracao/http';
 import { limparBanco } from '../../../test/integracao/limpar-banco';
+import { pararWorker } from '../../../test/integracao/parar-worker';
 import { criarAplicacao } from '../../../test/integracao/criar-aplicacao';
 import { ARMAZENAMENTO_OBJETOS } from '../../compartilhado/aplicacao/armazenamento-objetos.porta';
 import { Dinheiro } from '../../compartilhado/dominio/dinheiro';
@@ -49,7 +50,7 @@ describe('landings (integração com PostgreSQL e Redis)', () => {
         { provide: AgendadorRotinasLandings, useValue: {} },
       ],
     );
-    await app.get(LandingsProcessador).worker.pause(true);
+    await pararWorker(app.get(LandingsProcessador));
     prisma = app.get(PrismaServico);
   });
 

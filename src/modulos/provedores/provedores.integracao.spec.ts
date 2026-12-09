@@ -10,6 +10,7 @@ import { NotificadorMemoria, RelogioFalso } from '../../../test/falsos/provedore
 import { type RespostaFalsa, ServidorHttpFalso } from '../../../test/falsos/servidor-http-falso';
 import { http } from '../../../test/integracao/http';
 import { limparBanco } from '../../../test/integracao/limpar-banco';
+import { pararWorker } from '../../../test/integracao/parar-worker';
 import { AppModulo } from '../../app.modulo';
 import { RELOGIO } from '../../compartilhado/aplicacao/relogio.porta';
 import { PrismaServico } from '../../compartilhado/infraestrutura/prisma/prisma.servico';
@@ -148,7 +149,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
       SaldoProvedoresProcessador,
       ManutencaoProvedoresProcessador,
     ]) {
-      await app.get(processador).worker.pause(true);
+      await pararWorker(app.get(processador));
     }
     prisma = app.get(PrismaServico);
     redis = app.get<Redis>(REDIS);
@@ -220,6 +221,65 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
     ...mudancas,
   });
 
+  /**
+   * Desde a 006, `tentativas.pedido_id` aponta para `pedidos`: grava o pedido (e a organização
+   * com o usuário que o criou) antes de pedir o número ao provedor.
+   */
+  async function solicitar(entrada: SolicitarNumeroEntrada): Promise<NumeroSolicitado> {
+    await garantirPedido(entrada);
+    return caso(SolicitarNumeroCasoDeUso).executar(entrada);
+  }
+
+  async function garantirPedido(entrada: SolicitarNumeroEntrada): Promise<void> {
+    if ((await prisma.pedido.findUnique({ where: { id: entrada.pedidoId } })) !== null) return;
+    const agora = new Date();
+    const organizacao = await prisma.organizacao.findUnique({
+      where: { id: entrada.organizacaoId },
+    });
+    const usuarioId = organizacao?.criadaPorUsuarioId ?? randomUUID();
+    if (organizacao === null) {
+      await prisma.usuario.create({
+        data: {
+          id: usuarioId,
+          nome: 'Admin Teste',
+          email: `admin-${usuarioId}@exemplo.com.br`,
+          status: 'ATIVO',
+          emailConfirmadoEm: agora,
+          criadoEm: agora,
+          atualizadoEm: agora,
+        },
+      });
+      await prisma.organizacao.create({
+        data: {
+          id: entrada.organizacaoId,
+          nome: 'Organização Teste',
+          documentoTipo: 'CNPJ',
+          documentoNumero: '11444777000161',
+          emailContato: 'contato@exemplo.com.br',
+          status: 'ATIVA',
+          criadaPorUsuarioId: usuarioId,
+          criadoEm: agora,
+          atualizadoEm: agora,
+        },
+      });
+    }
+    await prisma.pedido.create({
+      data: {
+        id: entrada.pedidoId,
+        organizacaoId: entrada.organizacaoId,
+        usuarioId,
+        nivel: entrada.nivel,
+        status: 'CRIADO',
+        precoCentavos: entrada.precoVendaCentavos,
+        tentativasMaximas: 3,
+        janelaExpiraEm: new Date(agora.getTime() + 1_200_000),
+        aceiteVendaConcluidaEm: agora,
+        criadoEm: agora,
+        atualizadoEm: agora,
+      },
+    });
+  }
+
   async function jobs(): Promise<string[]> {
     const lista = await fila.getJobs(['waiting', 'delayed', 'active', 'completed'], 0, -1);
     return lista.flatMap((job) => (job.id === undefined ? [] : [job.id])).sort();
@@ -232,7 +292,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
     sms24h.respostas['getNumber'] =
       `ACCESS_NUMBER:${String(Date.now())}${String(Math.random()).slice(2, 6)}:5511987654321`;
     await caso(AtualizarOfertasCasoDeUso).executar();
-    return caso(SolicitarNumeroCasoDeUso).executar(pedido(entrada));
+    return solicitar(pedido(entrada));
   }
 
   async function linhaTentativa(id: string) {
@@ -365,7 +425,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
       activationOperator: 'vivo',
     };
     const entrada = pedido({ ordemTentativa: 3 });
-    const numero = await caso(SolicitarNumeroCasoDeUso).executar(entrada);
+    const numero = await solicitar(entrada);
     expect(numero.numeroTelefone).toBe('+5511912345678');
     expect(JSON.stringify(numero)).not.toMatch(/SVN|SMS24H|4242/);
     expect([...sms24h.acoes(), ...svn.acoes()]).toEqual(['getNumber', 'getNumberV2']);
@@ -391,14 +451,14 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
     expect(await jobs()).toEqual([`consultar-${numero.tentativaId}-1`]);
 
     // Provedor já usado no pedido sai dos candidatos; todos recusando = nível indisponível.
-    await expect(
-      caso(SolicitarNumeroCasoDeUso).executar({ ...entrada, ordemTentativa: 4 }),
-    ).rejects.toMatchObject({ codigo: 'PROVEDORES_SEM_NUMERO_DISPONIVEL' });
+    await expect(solicitar({ ...entrada, ordemTentativa: 4 })).rejects.toMatchObject({
+      codigo: 'PROVEDORES_SEM_NUMERO_DISPONIVEL',
+    });
 
     // Desativado sai da próxima compra.
     await caso(DesativarProvedorCasoDeUso).executar({ codigo: 'SVN', ator: {} });
     svn.recebidas.length = 0;
-    await expect(caso(SolicitarNumeroCasoDeUso).executar(pedido())).rejects.toMatchObject({
+    await expect(solicitar(pedido())).rejects.toMatchObject({
       codigo: 'PROVEDORES_SEM_NUMERO_DISPONIVEL',
     });
     expect(svn.recebidas).toHaveLength(0);
@@ -423,7 +483,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
     chipsms.respostas['POST /compras'] = {
       corpo: { error: false, data: { compraId: 'c-1', numero: '5511911112222', valor: 4 } },
     };
-    const gold = await caso(SolicitarNumeroCasoDeUso).executar(pedido({ nivel: 'GOLD' }));
+    const gold = await solicitar(pedido({ nivel: 'GOLD' }));
     expect(JSON.parse(chipsms.recebidas.at(-1)?.corpo ?? '{}')).toMatchObject({
       chipPremium: true,
     });
@@ -436,7 +496,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
     };
     sms24h.respostas['getNumber'] = 'ACCESS_NUMBER:777:5511987650000';
     const entrada = pedido();
-    const numero = await caso(SolicitarNumeroCasoDeUso).executar(entrada);
+    const numero = await solicitar(entrada);
     expect(numero.numeroTelefone).toBe('+5511987650000');
     const chaves = chipsms.recebidas.map((req) => req.cabecalhos['idempotency-key']);
     expect(chaves).toHaveLength(2);
@@ -458,7 +518,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
       data: { compraId: 'c-10', numero: '5511900001111' },
     };
     await caso(AtualizarOfertasCasoDeUso).executar();
-    const numero = await caso(SolicitarNumeroCasoDeUso).executar(pedido());
+    const numero = await solicitar(pedido());
 
     const corpo = JSON.stringify({ event: 'sms.received', data: { compraId: 'c-10' } });
     const enviar = (entrega: string, timestamp: number, segredo = SEGREDO_CHIPSMS) =>
@@ -508,7 +568,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
       error: false,
       data: { compraId: 'c-11', numero: '5511900002222' },
     };
-    const outro = await caso(SolicitarNumeroCasoDeUso).executar(pedido());
+    const outro = await solicitar(pedido());
     chipsms.respostas['GET /compras/c-11'] = { error: false, data: { status: 'Cancelado' } };
     expect(await consulta.executar({ tentativaId: outro.tentativaId, sequencia: 1 })).toBe(
       'ENCERRADA_PELO_PROVEDOR',
@@ -538,7 +598,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
       { tzid: 9001, response: 'TZ_NUM_WAIT', number: '+5511955554444', sum: 0.3 },
     ];
     await caso(AtualizarOfertasCasoDeUso).executar();
-    const numero = await caso(SolicitarNumeroCasoDeUso).executar(pedido());
+    const numero = await solicitar(pedido());
     expect(numero.suportaNovoSms).toBe(false);
 
     const aviso = { webhook_type: 'receiving_sms', operation_id: 9001 };
@@ -567,7 +627,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
     svn.respostas['getServicesAndCostWithStatistics'] = [];
     svn.respostas['getNumberV2'] = { activationId: 31, phoneNumber: '5511912340000' };
     await caso(AtualizarOfertasCasoDeUso).executar();
-    const numero = await caso(SolicitarNumeroCasoDeUso).executar(pedido());
+    const numero = await solicitar(pedido());
     const consulta = caso(ConsultarEstadoTentativaCasoDeUso);
 
     svn.respostas['getStatus'] = 'STATUS_WAIT_CODE';
@@ -665,7 +725,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
       data: { compraId: 'c-20', numero: '5511900003333' },
     };
     await caso(AtualizarOfertasCasoDeUso).executar();
-    const numero = await caso(SolicitarNumeroCasoDeUso).executar(pedido());
+    const numero = await solicitar(pedido());
     chipsms.respostas['POST /compras/c-20/cancelar'] = {
       status: 400,
       corpo: { error: true, message: 'SMS já recebido para esta compra' },
@@ -708,7 +768,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
     sms24h.respostas['getPrices'] = { '73': { wa: { '2.00': 5 } } };
     await caso(AtualizarOfertasCasoDeUso).executar();
     sms24h.respostas['getNumber'] = 'NO_BALANCE';
-    await expect(caso(SolicitarNumeroCasoDeUso).executar(pedido())).rejects.toMatchObject({
+    await expect(solicitar(pedido())).rejects.toMatchObject({
       codigo: 'PROVEDORES_SEM_NUMERO_DISPONIVEL',
     });
     expect(
@@ -844,7 +904,7 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
   it('RF04: Simulado entrega número na hora e o código depois do atraso (Redis)', async () => {
     await ativar('SIMULADO');
     await caso(AtualizarOfertasCasoDeUso).executar();
-    const numero = await caso(SolicitarNumeroCasoDeUso).executar(pedido());
+    const numero = await solicitar(pedido());
     expect(numero.numeroTelefone).toMatch(/^\+55119\d{8}$/);
     const consulta = caso(ConsultarEstadoTentativaCasoDeUso);
     expect(await consulta.executar({ tentativaId: numero.tentativaId, sequencia: null })).toBe(

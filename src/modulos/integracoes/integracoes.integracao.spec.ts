@@ -9,6 +9,7 @@ import { capturarLogs } from '../../../test/integracao/capturar-logs';
 import { criarAplicacao } from '../../../test/integracao/criar-aplicacao';
 import { http } from '../../../test/integracao/http';
 import { limparBanco } from '../../../test/integracao/limpar-banco';
+import { pararWorker } from '../../../test/integracao/parar-worker';
 import { Dinheiro } from '../../compartilhado/dominio/dinheiro';
 import { PrismaServico } from '../../compartilhado/infraestrutura/prisma/prisma.servico';
 import { REDIS } from '../../compartilhado/infraestrutura/redis/redis.modulo';
@@ -23,7 +24,10 @@ import {
 } from '../pedidos/infraestrutura/filas/pedidos.processadores';
 import { CriarChaveApiCasoDeUso } from './aplicacao/casos-de-uso/criar-chave-api.caso-de-uso';
 import { CriarWebhookCasoDeUso } from './aplicacao/casos-de-uso/criar-webhook.caso-de-uso';
-import { EntregarWebhookCasoDeUso } from './aplicacao/casos-de-uso/entregar-webhook.caso-de-uso';
+import {
+  EntregarWebhookCasoDeUso,
+  TentativaWebhookSemSucesso,
+} from './aplicacao/casos-de-uso/entregar-webhook.caso-de-uso';
 import { ReenviarEntregaWebhookCasoDeUso } from './aplicacao/casos-de-uso/reenviar-entrega-webhook.caso-de-uso';
 import { RevogarChaveApiCasoDeUso } from './aplicacao/casos-de-uso/revogar-chave-api.caso-de-uso';
 import { RotacionarSegredoWebhookCasoDeUso } from './aplicacao/casos-de-uso/rotacionar-segredo-webhook.caso-de-uso';
@@ -100,9 +104,9 @@ describe('API pública e webhooks (integração com PostgreSQL e Redis)', () => 
     );
     // Um proxy confiável à frente: o IP real vem do X-Forwarded-For (RF07).
     app.set('trust proxy', 1);
-    await app.get(CicloPedidosProcessador).worker.pause(true);
-    await app.get(ManutencaoPedidosProcessador).worker.pause(true);
-    await app.get(WebhooksProcessador).worker.pause(true);
+    await pararWorker(app.get(CicloPedidosProcessador));
+    await pararWorker(app.get(ManutencaoPedidosProcessador));
+    await pararWorker(app.get(WebhooksProcessador));
     prisma = app.get(PrismaServico);
     redis = app.get<Redis>(REDIS);
   });
@@ -494,10 +498,13 @@ describe('API pública e webhooks (integração com PostgreSQL e Redis)', () => 
       .executar({ organizacaoId, webhookId: visao.id });
 
     receptor.rota = () => ({ status: 302, corpo: 'redirecionando' });
-    expect(await entregar(entregaId, 1)).toBe('REPETIR');
+    // Sem sucesso e com tentativa sobrando, o caso de uso lança para a fila repetir.
+    await expect(entregar(entregaId, 1)).rejects.toBeInstanceOf(TentativaWebhookSemSucesso);
     receptor.rota = () => ({ status: 500, corpo: 'erro' });
     for (let tentativa = 2; tentativa < 8; tentativa += 1) {
-      expect(await entregar(entregaId, tentativa)).toBe('REPETIR');
+      await expect(entregar(entregaId, tentativa)).rejects.toBeInstanceOf(
+        TentativaWebhookSemSucesso,
+      );
     }
     expect(await entregar(entregaId, 8)).toBe('FALHOU');
     const tentativas = await prisma.tentativaEntregaWebhook.findMany({

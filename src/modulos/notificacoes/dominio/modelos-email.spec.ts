@@ -28,6 +28,27 @@ describe('modelos de e-mail', () => {
     }
   });
 
+  it('layout com a marca: símbolo, botão, prévia e rodapé; sem logo, só o nome', () => {
+    const parametros = { nome: 'Ana', link: 'http://localhost:5180/confirmar-email?token=abc' };
+    const comLogo = renderizarEmail('CONFIRMACAO_EMAIL', parametros, {
+      logoUrl: 'http://localhost:5180/email/logo.png',
+    });
+    expect(comLogo.html).toContain('<img src="http://localhost:5180/email/logo.png"');
+    expect(comLogo.html).toContain('WabazSMS</span>');
+    expect(comLogo.html).toContain('background-color:#0f7a52');
+    expect(comLogo.html).toContain('<title>Confirme o seu e-mail no WabazSMS</title>');
+    expect(comLogo.html).toContain(
+      'display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">Para liberar a sua conta',
+    );
+    expect(comLogo.html).toContain('Cronn Tecnologia Ltda');
+    expect(comLogo.texto).toContain('Não responda a esta mensagem.');
+
+    const semLogo = renderizarEmail('SENHA_ALTERADA', { nome: 'Ana' });
+    expect(semLogo.html).not.toContain('<img');
+    expect(semLogo.html).toContain('WabazSMS</span>');
+    expect(semLogo.html).not.toContain('Se o botão não abrir');
+  });
+
   it('recusa parâmetro ausente ou ação desconhecida', () => {
     expect(() => renderizarEmail('SENHA_ALTERADA', {})).toThrow(ErroParametroEmail);
     expect(() => renderizarEmail('CONFIRMACAO_EMAIL', { nome: 'Ana' })).toThrow('link');

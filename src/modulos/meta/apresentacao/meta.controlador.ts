@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ExigePermissao } from '../../../compartilhado/apresentacao/acesso/exige-permissao.decorator';
+import { ApenasSessao } from '../../../compartilhado/apresentacao/acesso/politica-acesso.decorator';
 import {
   type UsuarioAutenticado,
   UsuarioAtual,
@@ -80,6 +81,7 @@ export class MetaControlador {
   ) {}
 
   @Get('configuracao')
+  @ApenasSessao()
   @ApiOperation({
     operationId: 'obterConfiguracaoMeta',
     summary: 'Ids públicos do app da Meta para o Embedded Signup',

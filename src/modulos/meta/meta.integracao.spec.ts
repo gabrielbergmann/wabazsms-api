@@ -27,6 +27,7 @@ import {
   sha256,
 } from '../../../test/integracao/identidade';
 import { limparBanco } from '../../../test/integracao/limpar-banco';
+import { pararWorker } from '../../../test/integracao/parar-worker';
 import { CIFRADOR, type Cifrador } from '../../compartilhado/aplicacao/cifrador.porta';
 import { ENVIADOR_EMAIL } from '../../compartilhado/aplicacao/enviador-email.porta';
 import { Dinheiro } from '../../compartilhado/dominio/dinheiro';
@@ -274,7 +275,7 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
       CicloPedidosProcessador,
       ManutencaoPedidosProcessador,
     ]) {
-      await app.get(processador).worker.pause(true);
+      await pararWorker(app.get(processador));
     }
     prisma = app.get(PrismaServico);
     redis = app.get<Redis>(REDIS);

@@ -16,6 +16,7 @@ import {
   passoAtual,
 } from '../../../test/integracao/identidade';
 import { limparBanco } from '../../../test/integracao/limpar-banco';
+import { pararWorker } from '../../../test/integracao/parar-worker';
 import { ENVIADOR_EMAIL } from '../../compartilhado/aplicacao/enviador-email.porta';
 import { PrismaServico } from '../../compartilhado/infraestrutura/prisma/prisma.servico';
 import { REDIS } from '../../compartilhado/infraestrutura/redis/redis.modulo';
@@ -67,8 +68,8 @@ describe('administração da plataforma (integração, spec 010)', () => {
         { provide: AgendadorRotinasPedidos, useValue: {} },
       ],
     );
-    await app.get(CicloPedidosProcessador).worker.pause(true);
-    await app.get(ManutencaoPedidosProcessador).worker.pause(true);
+    await pararWorker(app.get(CicloPedidosProcessador));
+    await pararWorker(app.get(ManutencaoPedidosProcessador));
     prisma = app.get(PrismaServico);
     redis = app.get<Redis>(REDIS);
   });

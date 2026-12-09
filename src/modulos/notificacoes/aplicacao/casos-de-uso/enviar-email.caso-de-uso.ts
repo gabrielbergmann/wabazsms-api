@@ -5,6 +5,7 @@ import {
   type EnviadorEmail,
 } from '../../../../compartilhado/aplicacao/enviador-email.porta';
 import { renderizarEmail } from '../../dominio/modelos-email';
+import { MARCA_EMAIL, type MarcaEmail } from '../marca-email';
 import type { TarefaEmail } from '../portas/fila-email.porta';
 import { contextoCifraEmail } from './contexto-cifra-email';
 
@@ -28,6 +29,7 @@ export class EnviarEmailCasoDeUso {
   constructor(
     @Inject(CIFRADOR) private readonly cifrador: Cifrador,
     @Inject(ENVIADOR_EMAIL) private readonly enviador: EnviadorEmail,
+    @Inject(MARCA_EMAIL) private readonly marca: MarcaEmail,
   ) {}
 
   async executar(entrada: {
@@ -41,7 +43,11 @@ export class EnviarEmailCasoDeUso {
         : lerSensiveis(
             this.cifrador.decifrar(tarefa.sensiveisCifrados, contextoCifraEmail(entrada.idTarefa)),
           );
-    const email = renderizarEmail(tarefa.modelo, { ...tarefa.parametros, ...sensiveis });
+    const email = renderizarEmail(
+      tarefa.modelo,
+      { ...tarefa.parametros, ...sensiveis },
+      this.marca,
+    );
     return this.enviador.enviar({ para: tarefa.para, ...email });
   }
 }
