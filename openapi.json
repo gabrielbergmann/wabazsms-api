@@ -1938,6 +1938,11 @@
             }
           }
         },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
         "summary": "Ids públicos do app da Meta para o Embedded Signup",
         "tags": [
           "meta"

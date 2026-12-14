@@ -75,12 +75,95 @@ export function criarDocumentoOpenApi(
   return documento;
 }
 
-/** Serve `GET /v1/openapi.json` e a interface em `/v1/docs` (RF30). */
+/** O que vai para a documentação pública: rotas por prefixo e esquemas sem rota que os cite. */
+export interface RecorteDocumentoPublico {
+  prefixoRotas: string;
+  esquemasExtras?: readonly string[];
+}
+
+const PREFIXO_REFERENCIA = '#/components/';
+
+function coletarReferencias(valor: unknown, destino: Set<string>): void {
+  if (Array.isArray(valor)) {
+    for (const item of valor) coletarReferencias(item, destino);
+    return;
+  }
+  if (valor === null || typeof valor !== 'object') return;
+  for (const [chave, item] of Object.entries(valor)) {
+    if (chave === '$ref' && typeof item === 'string' && item.startsWith(PREFIXO_REFERENCIA)) {
+      destino.add(item.slice(PREFIXO_REFERENCIA.length));
+    } else {
+      coletarReferencias(item, destino);
+    }
+  }
+}
+
+/**
+ * Recorte publicado em `/v1/docs` (ADR-001.25): só as rotas do prefixo, os componentes que elas
+ * usam (de forma transitiva), o `ProblemaDetalhado`, os esquemas extras, as tags usadas e o
+ * esquema de segurança `chaveApi`. O documento completo continua no `openapi.json` exportado,
+ * que é a fonte do Orval do app.
+ */
+export function recortarDocumentoPublico(
+  documento: OpenAPIObject,
+  recorte: RecorteDocumentoPublico,
+): OpenAPIObject {
+  const paths = Object.fromEntries(
+    Object.entries(documento.paths).filter(([caminho]) => caminho.startsWith(recorte.prefixoRotas)),
+  );
+  const componentes = (documento.components ?? {}) as Record<string, Record<string, unknown>>;
+  const usados = new Set<string>(
+    ['ProblemaDetalhado', ...(recorte.esquemasExtras ?? [])].map((nome) => `schemas/${nome}`),
+  );
+  coletarReferencias(paths, usados);
+  const pendentes = [...usados];
+  while (pendentes.length > 0) {
+    const [tipo, nome] = (pendentes.pop() ?? '').split('/');
+    const novos = new Set<string>();
+    coletarReferencias(componentes[tipo ?? '']?.[nome ?? ''], novos);
+    for (const referencia of novos) {
+      if (!usados.has(referencia)) {
+        usados.add(referencia);
+        pendentes.push(referencia);
+      }
+    }
+  }
+  const componentesPublicos: Record<string, Record<string, unknown>> = {};
+  for (const referencia of usados) {
+    const [tipo, nome] = referencia.split('/');
+    const item = componentes[tipo ?? '']?.[nome ?? ''];
+    if (tipo === undefined || nome === undefined || item === undefined) continue;
+    componentesPublicos[tipo] = { ...componentesPublicos[tipo], [nome]: item };
+  }
+  const esquemaChave = documento.components?.securitySchemes?.[ESQUEMA_SEGURANCA_CHAVE_API];
+  if (esquemaChave !== undefined) {
+    componentesPublicos['securitySchemes'] = { [ESQUEMA_SEGURANCA_CHAVE_API]: esquemaChave };
+  }
+  const tagsUsadas = new Set(
+    Object.values(paths).flatMap((operacoes) =>
+      Object.values(operacoes as Record<string, { tags?: string[] }>).flatMap(
+        (operacao) => operacao.tags ?? [],
+      ),
+    ),
+  );
+  return {
+    ...documento,
+    paths,
+    components: componentesPublicos,
+    tags: (documento.tags ?? []).filter((tag) => tagsUsadas.has(tag.name)),
+  };
+}
+
+/**
+ * Serve `GET /v1/openapi.json` e a interface em `/v1/docs` (RF30) só com o recorte público
+ * (ADR-001.25): a documentação é aberta a qualquer pessoa e não deve mapear o painel interno.
+ */
 export function configurarOpenApi(
   app: INestApplication,
-  complementos: readonly ComplementoOpenApi[] = [],
+  complementos: readonly ComplementoOpenApi[],
+  recorte: RecorteDocumentoPublico,
 ): void {
-  const documento = criarDocumentoOpenApi(app, complementos);
+  const documento = recortarDocumentoPublico(criarDocumentoOpenApi(app, complementos), recorte);
   SwaggerModule.setup(CAMINHO_DOCS, app, () => documento, {
     jsonDocumentUrl: CAMINHO_OPENAPI_JSON,
     raw: ['json'],

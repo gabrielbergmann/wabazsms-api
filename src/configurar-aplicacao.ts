@@ -13,16 +13,26 @@ import {
   CAMINHO_DOCS,
   type ComplementoOpenApi,
   configurarOpenApi,
+  type RecorteDocumentoPublico,
 } from './compartilhado/apresentacao/openapi';
 import type { Ambiente } from './compartilhado/infraestrutura/config/ambiente.esquema';
 import { CABECALHO_ID_REQUISICAO } from './compartilhado/infraestrutura/logs/gerar-id-requisicao';
-import { complementarOpenApiIntegracoes } from './modulos/integracoes/apresentacao/openapi-integracoes';
+import {
+  complementarOpenApiIntegracoes,
+  NOME_ESQUEMA_EVENTO_WEBHOOK,
+} from './modulos/integracoes/apresentacao/openapi-integracoes';
 import { LandingHostMiddleware } from './modulos/landings/infraestrutura/http/landing-host.middleware';
 
 export const PREFIXO_GLOBAL = 'v1';
 
 /** Acréscimos dos módulos ao OpenAPI (spec 009: esquema `EventoWebhook` e verificação). */
 export const COMPLEMENTOS_OPENAPI: readonly ComplementoOpenApi[] = [complementarOpenApiIntegracoes];
+
+/** `/v1/docs` e `/v1/openapi.json` mostram só a API pública (ADR-001.25). */
+export const RECORTE_DOCUMENTO_PUBLICO: RecorteDocumentoPublico = {
+  prefixoRotas: `/${PREFIXO_GLOBAL}/publica`,
+  esquemasExtras: [NOME_ESQUEMA_EVENTO_WEBHOOK],
+};
 const UM_ANO_SEGUNDOS = 31_536_000;
 
 const cabecalhosComuns = {
@@ -87,6 +97,6 @@ export function configurarAplicacao(app: NestExpressApplication): void {
     exposedHeaders: [CABECALHO_ID_REQUISICAO, 'Retry-After', CABECALHO_REPETIDA],
   });
   app.useGlobalPipes(criarPipeValidacao());
-  configurarOpenApi(app, COMPLEMENTOS_OPENAPI);
+  configurarOpenApi(app, COMPLEMENTOS_OPENAPI, RECORTE_DOCUMENTO_PUBLICO);
   app.enableShutdownHooks();
 }

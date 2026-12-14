@@ -124,14 +124,20 @@ describe('HTTP da fundacao (integracao)', () => {
     expect(invalido.headers['x-request-id']).toMatch(UUID);
   });
 
-  it('serve o OpenAPI e a interface de documentacao', async () => {
+  it('serve o OpenAPI e a interface de documentacao so com a API publica (ADR-001.25)', async () => {
     const openapi = await http(app).get('/v1/openapi.json').expect(200);
-    const documento: unknown = openapi.body;
-    expect(documento).toMatchObject({
-      openapi: expect.stringMatching(/^3\./),
-      paths: { '/v1/saude': { get: { operationId: 'verificarSaude' } } },
-      components: { schemas: { ProblemaDetalhado: { type: 'object' } } },
-    });
+    const documento = openapi.body as {
+      openapi: string;
+      paths: Record<string, unknown>;
+      components: { schemas: Record<string, unknown>; securitySchemes: Record<string, unknown> };
+    };
+    expect(documento.openapi).toMatch(/^3\./);
+    const caminhos = Object.keys(documento.paths);
+    expect(caminhos.length).toBeGreaterThan(0);
+    expect(caminhos.every((caminho) => caminho.startsWith('/v1/publica'))).toBe(true);
+    expect(documento.components.schemas).toHaveProperty('ProblemaDetalhado');
+    expect(documento.components.schemas).toHaveProperty('EventoWebhook');
+    expect(Object.keys(documento.components.securitySchemes)).toEqual(['chaveApi']);
     const docs = await http(app).get('/v1/docs').expect(200);
     expect(docs.headers['content-type']).toContain('text/html');
     expect(docs.headers['content-security-policy']).toContain("script-src 'self'");

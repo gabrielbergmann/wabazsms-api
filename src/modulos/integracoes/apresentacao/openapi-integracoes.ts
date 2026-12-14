@@ -8,6 +8,8 @@ import { TIPOS_EVENTO_ENTREGA } from '../dominio/tipo-evento-webhook';
 type EsquemaOpenApi = NonNullable<NonNullable<OpenAPIObject['components']>['schemas']>[string];
 
 export const TAG_API_PUBLICA = 'API pública';
+/** Esquema sem rota que o receba: entra à mão no recorte público do OpenAPI. */
+export const NOME_ESQUEMA_EVENTO_WEBHOOK = 'EventoWebhook';
 
 /** Algoritmo de verificação recomendado ao integrador (spec 009, Contratos; ADR-004). */
 export const VERIFICACAO_ASSINATURA_WEBHOOK = [
@@ -112,7 +114,10 @@ const ESQUEMA_EVENTO_WEBHOOK: EsquemaOpenApi = {
 export const complementarOpenApiIntegracoes: ComplementoOpenApi = (documento) => {
   documento.components = {
     ...documento.components,
-    schemas: { ...documento.components?.schemas, EventoWebhook: ESQUEMA_EVENTO_WEBHOOK },
+    schemas: {
+      ...documento.components?.schemas,
+      [NOME_ESQUEMA_EVENTO_WEBHOOK]: ESQUEMA_EVENTO_WEBHOOK,
+    },
   };
   const tags = (documento.tags ?? []).filter((tag) => tag.name !== TAG_API_PUBLICA);
   documento.tags = [
