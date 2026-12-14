@@ -126,8 +126,8 @@ SSE, cookie `wabazsms_sessao`, dinheiro em centavos) também nasce aqui.
   inicialização e, fora de produção, aplicar padrões que funcionam com o `compose.yaml`
   local. _(ubíquo)_
 - **RF06** (HU05) — SE `NODE_ENV=production` e faltar uma variável obrigatória, a chave
-  mestra for a chave local de exemplo, o e-mail usar o adaptador `smtp`, o log legível
-  estiver ligado ou algum adaptador estiver em modo simulado, ENTÃO o sistema DEVE
+  mestra for a chave local de exemplo, o e-mail usar o adaptador `smtp` sem usuário e
+  senha (ADR-001.26), o log legível estiver ligado ou algum adaptador estiver em modo simulado, ENTÃO o sistema DEVE
   recusar a subida informando apenas o **nome** das variáveis com problema.
   _(indesejado)_
 
@@ -207,8 +207,8 @@ SSE, cookie `wabazsms_sessao`, dinheiro em centavos) também nasce aqui.
 
 ### E-mail e armazenamento
 - **RF26** (HU01) — O sistema DEVE enviar e-mail por uma porta única, com adaptador
-  escolhido por `EMAIL_ADAPTADOR` (`smtp` para o Mailpit local; `ses` para o Amazon SES
-  v2 em produção). _(ubíquo)_
+  escolhido por `EMAIL_ADAPTADOR` (`smtp` para o Mailpit local ou, em produção, um SMTP
+  autenticado com TLS, ADR-001.26; `ses` para o Amazon SES v2). _(ubíquo)_
 - **RF27** (HU01) — O sistema DEVE gravar, ler e remover objetos por uma porta de
   armazenamento S3 compatível, configurada só por variáveis de ambiente. _(ubíquo)_
 
@@ -221,9 +221,10 @@ SSE, cookie `wabazsms_sessao`, dinheiro em centavos) também nasce aqui.
 - **RF29** (HU01) — QUANDO receber `GET /v1/saude`, o sistema DEVE verificar banco e
   Redis e responder 200 `{ status: 'ok', ... }` ou 503 `{ status: 'indisponivel', ... }`.
   _(evento)_
-- **RF30** (HU07) — O sistema DEVE servir o OpenAPI em `GET /v1/openapi.json` e a
-  interface em `/v1/docs`, e `pnpm openapi:exportar` DEVE gravar `openapi.json` na raiz
-  sem conectar em banco ou Redis. _(ubíquo)_
+- **RF30** (HU07) — O sistema DEVE servir em `GET /v1/openapi.json` e na interface
+  `/v1/docs` só o recorte público do OpenAPI (rotas `/v1/publica`, os componentes que elas
+  usam e o esquema `chaveApi`), e `pnpm openapi:exportar` DEVE gravar o documento completo
+  em `openapi.json` na raiz, sem conectar em banco ou Redis. (ADR-001.25) _(ubíquo)_
 
 ### Ambiente local
 - **RF31** (HU01) — `docker compose up -d` DEVE subir PostgreSQL 18 (54329), Redis 8
@@ -449,7 +450,8 @@ versionado na raiz (lido pelo Orval do app em `../wabazsms-api/openapi.json`).
   produção.
 - **Decisão:** esquema Zod gerado por função: fora de produção cada variável tem padrão
   local; em produção as obrigatórias não têm padrão. Regras extras de produção: chave
-  mestra diferente da chave local de exemplo, `EMAIL_ADAPTADOR=ses`, `LOG_LEGIVEL=false`,
+  mestra diferente da chave local de exemplo, e-mail `ses` ou `smtp` autenticado
+  (ADR-001.26; antes, só `ses`), `LOG_LEGIVEL=false`,
   e qualquer variável `*_ADAPTADOR` futura diferente de `simulado` (helper
   `adaptadorSemSimuladoEmProducao`). Mensagem de erro só com nomes. Nomes em português
   (`BANCO_URL`, `CHAVE_MESTRA`, `PORTA`), mantendo termos do fornecedor (`S3_ACCESS_KEY_ID`).
@@ -582,9 +584,11 @@ versionado na raiz (lido pelo Orval do app em `../wabazsms-api/openapi.json`).
 ### ADR-001.15 — E-mail por porta com SMTP local e SES em produção (atende: RF26, RF06)
 - **Decisão:** porta `EnviadorEmail`; `EnviadorEmailSmtp` (nodemailer) para o Mailpit;
   `EnviadorEmailSes` (`@aws-sdk/client-sesv2` 3.1183.0, `SendEmailCommand`); escolha por
-  `EMAIL_ADAPTADOR`. Produção recusa `smtp` (DP-16). Erro de envio vira `ErroDominio` do
+  `EMAIL_ADAPTADOR`. Produção aceita `smtp` só autenticado e com TLS (ADR-001.26, que
+  substitui a recusa original de `smtp`). Erro de envio vira `ErroDominio` do
   tipo `INTEGRACAO` (temporário ou definitivo indicado no contexto).
-- **Motivo:** DP-16 e guia do SES. Descartado: SMTP do SES (perde `MessageId` e tags).
+- **Motivo:** DP-16 e guia do SES. O SMTP do SES, descartado aqui por perder o `MessageId`
+  e as tags, passou a ser aceito pela ADR-001.26.
 
 ### ADR-001.16 — Auditoria imutável no banco (atende: RF28)
 - **Decisão:** módulo `auditoria` global; porta `RegistradorAuditoria` em
@@ -684,6 +688,35 @@ versionado na raiz (lido pelo Orval do app em `../wabazsms-api/openapi.json`).
   importações relativas.
 - **Motivo:** comportamento verificado nos testes de integração e na API rodando.
 
+### ADR-001.25 — Documentação aberta só com a API pública (atende: RF30)
+- **Decisão:** `/v1/docs` e `/v1/openapi.json` servem o recorte de `recortarDocumentoPublico`:
+  rotas com prefixo `/v1/publica`, os componentes que elas usam (de forma transitiva),
+  `ProblemaDetalhado`, `EventoWebhook`, a tag "API pública" e só o esquema de segurança
+  `chaveApi`. O `openapi.json` exportado por `pnpm openapi:exportar` continua completo,
+  porque é a fonte do Orval do app (lido do disco, não da URL).
+- **Motivo:** a página é aberta a qualquer pessoa e o app manda o cliente para ela; o
+  documento inteiro mostrava as 114 rotas, entre elas as 31 da plataforma, e mapeava o
+  painel interno. As rotas continuam protegidas por sessão e permissão: o recorte reduz a
+  exposição, não substitui a autorização.
+- **Alternativas:** documentação completa só fora de produção (descartada: o mesmo endereço
+  mudaria de conteúdo por ambiente) e um segundo documento interno servido com sessão
+  (descartado: ninguém usa hoje; o arquivo exportado já cobre o desenvolvimento).
+
+### ADR-001.26 — SMTP autenticado com TLS aceito em produção (atende: RF06, RF26)
+- **Contexto:** a produção usa as credenciais SMTP do Amazon SES que o WABAZ já usa
+  (`email-smtp.<região>.amazonaws.com`, porta 587); a ADR-001.15 só aceitava `ses`, que
+  exige uma access key do IAM com permissão de envio. Decisão do Gabriel (14/12/2026).
+- **Decisão:** em produção, `EMAIL_ADAPTADOR=smtp` é aceito com `SMTP_HOST`, `SMTP_PORTA`,
+  `SMTP_USUARIO` e `SMTP_SENHA`; sem usuário e senha a subida é recusada, o que continua
+  barrando a configuração do Mailpit. Em produção o transporte usa `requireTLS: true`: na
+  porta 587 o e-mail só sai depois do STARTTLS (`opcoesTransporteSmtp`, `email.fabrica.ts`).
+  `ses` continua disponível.
+- **Motivo:** reaproveitar as credenciais SMTP já em uso, sem criar access key no IAM.
+- **Trade-off:** pelo SMTP o identificador guardado é o `Message-ID` do nodemailer, não o
+  `MessageId` do SES, e o `SES_CONFIGURATION_SET` e as tags não se aplicam.
+- **Alternativas:** manter só `ses` (descartada: exige access key do IAM agora) e aceitar
+  SMTP sem TLS (descartada: credencial e conteúdo trafegariam abertos).
+
 ## Riscos e trade-offs
 
 - Combinação NestJS 12 CommonJS + Prisma 7 `cjs` não documentada pela Prisma → validada
@@ -706,7 +739,8 @@ versionado na raiz (lido pelo Orval do app em `../wabazsms-api/openapi.json`).
 - [x] (RF04) Um import proibido entre camadas (teste proposital) é acusado por `pnpm lint`.
 - [x] (RF05) A API sobe localmente sem `.env` usando os padrões e o compose.
 - [x] (RF06) SE `NODE_ENV=production` sem `BANCO_URL`, ou com a chave mestra local, ou com
-  `EMAIL_ADAPTADOR=smtp`, ENTÃO a validação falha citando só os nomes (teste unitário).
+  `EMAIL_ADAPTADOR=smtp` sem `SMTP_USUARIO` e `SMTP_SENHA`, ENTÃO a validação falha citando
+  só os nomes; com SMTP autenticado, sobe e o transporte exige TLS (testes unitários).
 - [x] (RF07, RF09) Erro desconhecido gera 500 Problem Details com `ERRO_INTERNO` e
   `rastreio` (teste).
 - [x] (RF08) Corpo inválido gera 400 com `erros` por campo (teste).
@@ -734,8 +768,8 @@ versionado na raiz (lido pelo Orval do app em `../wabazsms-api/openapi.json`).
   criado pelo seed.
 - [x] (RF28) `UPDATE` e `DELETE` em `auditoria` são recusados pelo banco (integração).
 - [x] (RF29) `GET http://localhost:3333/v1/saude` responde 200 `ok` com o compose de pé.
-- [x] (RF30) `GET /v1/openapi.json` responde e `pnpm openapi:exportar` grava
-  `openapi.json` sem banco.
+- [x] (RF30) `GET /v1/openapi.json` responde só com rotas `/v1/publica` e o esquema
+  `chaveApi`, e `pnpm openapi:exportar` grava o `openapi.json` completo sem banco.
 - [x] (RF31) `docker compose up -d` sobe os quatro serviços saudáveis.
 - [x] (RF32) `pnpm seed:local` roda os semeadores e recusa banco não local.
 

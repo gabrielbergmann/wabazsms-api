@@ -101,7 +101,7 @@ describe('validarAmbiente', () => {
     );
   });
 
-  it('recusa producao com a chave mestra local, smtp ou log legivel', () => {
+  it('recusa producao com a chave mestra local, smtp sem autenticacao ou log legivel', () => {
     expect(nomesComErro({ ...producaoValida(), CHAVE_MESTRA: CHAVE_MESTRA_LOCAL })).toEqual([
       'CHAVE_MESTRA',
     ]);
@@ -112,8 +112,21 @@ describe('validarAmbiente', () => {
         SMTP_HOST: 'smtp',
         SMTP_PORTA: '25',
       }),
-    ).toEqual(['EMAIL_ADAPTADOR']);
+    ).toEqual(['SMTP_SENHA', 'SMTP_USUARIO']);
     expect(nomesComErro({ ...producaoValida(), LOG_LEGIVEL: 'true' })).toEqual(['LOG_LEGIVEL']);
+  });
+
+  it('aceita producao com smtp autenticado (ADR-001.26)', () => {
+    expect(
+      nomesComErro({
+        ...producaoValida(),
+        EMAIL_ADAPTADOR: 'smtp',
+        SMTP_HOST: 'email-smtp.us-east-1.amazonaws.com',
+        SMTP_PORTA: '587',
+        SMTP_USUARIO: 'usuario-smtp',
+        SMTP_SENHA: 'senha-smtp',
+      }),
+    ).toEqual([]);
   });
 
   it('a mensagem do erro nao contem valores', () => {
@@ -129,7 +142,7 @@ describe('validarAmbiente', () => {
     ]);
     expect(
       nomesComErro({ ...producaoValida(), EMAIL_ADAPTADOR: 'smtp', LOG_LEGIVEL: 'false' }),
-    ).toEqual(['EMAIL_ADAPTADOR', 'SMTP_HOST', 'SMTP_PORTA']);
+    ).toEqual(['SMTP_HOST', 'SMTP_PORTA', 'SMTP_SENHA', 'SMTP_USUARIO']);
   });
 
   it('usa a secret de teste do Turnstile e desliga o hostname so no local', () => {

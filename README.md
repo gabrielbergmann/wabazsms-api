@@ -19,8 +19,10 @@ pnpm dev                  # API em http://localhost:3333
 
 Não precisa de `.env`: fora de produção todas as variáveis têm padrão local que funciona com
 o `compose.yaml`. Para mudar algo, copie `.env.example` para `.env` e edite (o `.env` não vai
-para o Git). Em produção a API recusa subir com a chave mestra de exemplo, e-mail por SMTP,
-log legível ou adaptador `simulado`, e informa só o **nome** das variáveis com problema.
+para o Git). Em produção a API recusa subir com a chave mestra de exemplo, e-mail por SMTP
+sem usuário e senha, log legível ou adaptador `simulado`, e informa só o **nome** das
+variáveis com problema. SMTP autenticado é aceito em produção, sempre com TLS (STARTTLS na
+porta 587); o SES pela API (`EMAIL_ADAPTADOR=ses`) continua disponível.
 
 | Serviço | Endereço local |
 |---|---|

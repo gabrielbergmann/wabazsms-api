@@ -425,7 +425,8 @@ export const esquemaAmbiente = z
       exigir('WEBHOOKS_PERMITIR_REDE_PRIVADA', !ambiente.WEBHOOKS_PERMITIR_REDE_PRIVADA);
       // Spec 008: landing só por HTTPS em produção.
       exigir('LANDING_URL_PROTOCOLO', ambiente.LANDING_URL_PROTOCOLO === 'https');
-      // DP-16: produção não sobe com chave de exemplo, e-mail local ou adaptador simulado.
+      // DP-16: produção não sobe com chave de exemplo, e-mail sem autenticação ou adaptador
+      // simulado.
       exigir('CHAVE_MESTRA', ambiente.CHAVE_MESTRA !== CHAVE_MESTRA_LOCAL);
       // Spec 002: Turnstile de verdade, com checagem de hostname; Google só por HTTPS.
       exigir('TURNSTILE_SECRET_KEY', !SECRET_TURNSTILE_TESTE.test(ambiente.TURNSTILE_SECRET_KEY));
@@ -435,7 +436,12 @@ export const esquemaAmbiente = z
         'GOOGLE_OAUTH_EMISSOR_URL',
         new URL(ambiente.GOOGLE_OAUTH_EMISSOR_URL).protocol === 'https:',
       );
-      exigir('EMAIL_ADAPTADOR', ambiente.EMAIL_ADAPTADOR === 'ses');
+      // ADR-001.26: SMTP em produção só autenticado (o Mailpit local não tem usuário nem
+      // senha); a fábrica de e-mail exige TLS nesse caso.
+      if (ambiente.EMAIL_ADAPTADOR === 'smtp') {
+        exigir('SMTP_USUARIO', ambiente.SMTP_USUARIO !== undefined);
+        exigir('SMTP_SENHA', ambiente.SMTP_SENHA !== undefined);
+      }
       exigir('LOG_LEGIVEL', !ambiente.LOG_LEGIVEL);
       for (const [campo, valor] of Object.entries(ambiente)) {
         if (campo.endsWith('_ADAPTADOR')) {
