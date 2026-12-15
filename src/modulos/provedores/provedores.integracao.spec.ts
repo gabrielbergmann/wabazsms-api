@@ -40,6 +40,8 @@ import {
   SolicitarNumeroCasoDeUso,
   type SolicitarNumeroEntrada,
 } from './aplicacao/casos-de-uso/solicitar-numero.caso-de-uso';
+import { ResumirProvedoresPeriodoCasoDeUso } from './aplicacao/casos-de-uso/resumir-provedores-periodo.caso-de-uso';
+import { ResumirTentativasPorPedidosCasoDeUso } from './aplicacao/casos-de-uso/resumir-tentativas-por-pedidos.caso-de-uso';
 import { VarrerTentativasCasoDeUso } from './aplicacao/casos-de-uso/varrer-tentativas.caso-de-uso';
 import {
   AGENDADOR_TENTATIVAS,
@@ -824,7 +826,29 @@ describe('módulo provedores (integração com PostgreSQL, Redis e fornecedores 
       await caso(ConsultarCustosPorPedidosCasoDeUso).executar({
         pedidoIds: [pedidoId, outroPedidoId, randomUUID()],
       }),
-    ).toMatchObject({ [pedidoId]: 200n, [outroPedidoId]: 200n });
+    ).toMatchObject({ [pedidoId]: 0n, [outroPedidoId]: 200n });
+    // Cancelada pelo cliente: não conta na taxa nem no custo do painel.
+    const canceladoId = randomUUID();
+    const cancelada = await comprarSms24h({ pedidoId: canceladoId });
+    await prisma.tentativa.update({
+      where: { id: cancelada.tentativaId },
+      data: { status: 'CANCELADA', motivoEncerramento: 'CLIENTE', finalizadaEm: relogio.agora() },
+    });
+    const periodo = {
+      inicio: new Date(relogio.agora().getTime() - 60_000),
+      fim: new Date(relogio.agora().getTime() + 60_000),
+    };
+    const noPainel = (await caso(ResumirProvedoresPeriodoCasoDeUso).executar(periodo)).find(
+      (item) => item.codigo === 'SMS24H',
+    );
+    expect(noPainel).toMatchObject({ tentativas: 2, sucessos: 1, taxaEntregaBps: 5000 });
+    expect(noPainel?.custo.centavos).toBe(200n);
+    const porPedido = await caso(ResumirTentativasPorPedidosCasoDeUso).executar({
+      pedidoIds: [pedidoId, outroPedidoId, canceladoId],
+    });
+    expect(
+      [pedidoId, outroPedidoId, canceladoId].map((id) => porPedido.get(id)?.custoBrlCentavos),
+    ).toEqual([0n, 200n, 0n]);
     expect(
       (await caso(ListarTentativasDoPedidoCasoDeUso).executar({ pedidoId: outroPedidoId })).map(
         (item) => [item.ordem, item.status],

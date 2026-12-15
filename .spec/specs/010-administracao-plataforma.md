@@ -507,8 +507,8 @@ falsos e provedor Simulado nos testes; nenhum provedor real é chamado).
 - **Motivo:** um registro por ação, sem duplicar. Descartado: a administração auditar tudo de novo.
 
 ### ADR-011 — Custo, margem e "em andamento" no painel (atende: RF21, RF29, RF30)
-- **Decisão:** o custo do provedor no período soma as tentativas criadas no período (`custo_brl` mais o custo adicional). O painel conta como em andamento `CRIADO`, `AGUARDANDO_CODIGO` e `CODIGO_RECEBIDO`; o detalhe da organização usa a definição do dono (limite de 30 pedidos: `CRIADO` e `AGUARDANDO_CODIGO`). O painel não tem `saldoBaixo`: traz `saldoCentavos` e `saldoAtualizadoEm`.
-- **Motivo:** o custo existe quando a tentativa é feita; cada número usa a regra do módulo que o define.
+- **Decisão:** o custo do provedor no período soma só as tentativas criadas no período que receberam código (`custo_brl` mais o custo adicional), e o custo do pedido segue a mesma regra. `tentativas` conta as com código e as encerradas sem código por expiração, troca ou provedor, como a taxa de entrega da 005; cancelada pelo cliente e em andamento não contam. O painel conta como em andamento `CRIADO`, `AGUARDANDO_CODIGO` e `CODIGO_RECEBIDO`; o detalhe da organização usa a definição do dono (limite de 30 pedidos: `CRIADO` e `AGUARDANDO_CODIGO`). O painel não tem `saldoBaixo`: traz `saldoCentavos` e `saldoAtualizadoEm`.
+- **Motivo:** sem código o fornecedor devolve o valor (pedido cancelado aparecia com custo, e o saldo não mudou); cada número usa a regra do módulo que o define. Limite: a OnlineSim não garante a devolução; se cobrar sem código, isso aparece só no saldo dela. Alterada em 15/12/2026: antes somava todo número obtido.
 
 ### ADR-012 — Períodos e filtros (atende: RF15, RF22, RF24, RF30)
 - **Decisão:** as listagens filtram por dia `AAAA-MM-DD` no fuso de São Paulo; o painel recebe datas ISO em `[de, ate)`, com padrão de 30 dias e máximo de 366. `status` de pedido e `tipo` de lançamento aceitam um valor só; o filtro `provedorId` de pedidos não foi feito.

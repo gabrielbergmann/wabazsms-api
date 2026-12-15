@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import type {
+import {
   Prisma,
-  Tentativa as LinhaTentativa,
+  type Tentativa as LinhaTentativa,
 } from '../../../../compartilhado/infraestrutura/prisma/gerado/client';
 import { TransacaoPrisma } from '../../../../compartilhado/infraestrutura/prisma/transacao.prisma';
 import type {
@@ -23,6 +23,15 @@ interface LinhaEstatistica {
   sem_codigo: number;
   custo_sem_codigo: bigint;
 }
+
+/**
+ * O que conta na taxa de entrega (ADR-006), uma vez só para a lista de provedores e o painel:
+ * recebeu código, ou terminou sem ele por expiração, troca ou provedor. Cancelada pelo cliente
+ * e em andamento ficam de fora.
+ */
+const COM_CODIGO = Prisma.sql`codigo_recebido_em IS NOT NULL`;
+const SEM_CODIGO = Prisma.sql`(codigo_recebido_em IS NULL AND status = 'CANCELADA'
+  AND motivo_encerramento IN ('EXPIRACAO', 'TROCA', 'PROVEDOR'))`;
 
 /** Tentativas (ADR-001 da spec 005), no cliente da transação corrente. */
 @Injectable()
@@ -85,11 +94,8 @@ export class TentativaRepositorioPrisma implements TentativaRepositorio {
     const linhas = await this.transacao.cliente.$queryRaw<LinhaEstatistica[]>`
       SELECT provedor_id::text AS provedor_id,
              COUNT(*)::int AS tentativas,
-             COUNT(*) FILTER (WHERE codigo_recebido_em IS NOT NULL)::int AS com_codigo,
-             COUNT(*) FILTER (
-               WHERE codigo_recebido_em IS NULL AND status = 'CANCELADA'
-                 AND motivo_encerramento IN ('EXPIRACAO', 'TROCA', 'PROVEDOR')
-             )::int AS sem_codigo,
+             COUNT(*) FILTER (WHERE ${COM_CODIGO})::int AS com_codigo,
+             COUNT(*) FILTER (WHERE ${SEM_CODIGO})::int AS sem_codigo,
              COALESCE(SUM(custo_brl_centavos) FILTER (
                WHERE codigo_recebido_em IS NULL AND status = 'CANCELADA'
              ), 0)::bigint AS custo_sem_codigo
@@ -145,9 +151,10 @@ export class TentativaRepositorioPrisma implements TentativaRepositorio {
     };
   }
 
+  /** Só a tentativa com código tem custo: sem código, o fornecedor devolve o valor (ADR-011 da 010). */
   async custosPorPedidos(pedidoIds: readonly string[]): Promise<Map<string, bigint>> {
     const linhas = await this.transacao.cliente.tentativa.findMany({
-      where: { pedidoId: { in: [...pedidoIds] }, numeroObtidoEm: { not: null } },
+      where: { pedidoId: { in: [...pedidoIds] }, codigoRecebidoEm: { not: null } },
       select: { pedidoId: true, custoBrlCentavos: true, custoAdicionalBrlCentavos: true },
     });
     const custos = new Map<string, bigint>();
@@ -170,12 +177,12 @@ export class TentativaRepositorioPrisma implements TentativaRepositorio {
       }[]
     >`
       SELECT provedor_id::text AS provedor_id,
-             COUNT(*)::int AS tentativas,
-             COUNT(*) FILTER (WHERE codigo_recebido_em IS NOT NULL)::int AS sucessos,
+             COUNT(*) FILTER (WHERE ${COM_CODIGO} OR ${SEM_CODIGO})::int AS tentativas,
+             COUNT(*) FILTER (WHERE ${COM_CODIGO})::int AS sucessos,
              COALESCE(FLOOR(SUM(EXTRACT(EPOCH FROM (codigo_recebido_em - numero_obtido_em)))
-               FILTER (WHERE codigo_recebido_em IS NOT NULL)), 0)::int AS segundos,
-             COALESCE(SUM(COALESCE(custo_brl_centavos, 0) + custo_adicional_brl_centavos), 0)::bigint
-               AS custo
+               FILTER (WHERE ${COM_CODIGO})), 0)::int AS segundos,
+             COALESCE(SUM(COALESCE(custo_brl_centavos, 0) + custo_adicional_brl_centavos)
+               FILTER (WHERE ${COM_CODIGO}), 0)::bigint AS custo
         FROM tentativas
        WHERE criado_em >= ${inicio} AND criado_em < ${fim} AND numero_obtido_em IS NOT NULL
        GROUP BY provedor_id`;
@@ -201,7 +208,7 @@ export class TentativaRepositorioPrisma implements TentativaRepositorio {
         pedidoId: true,
         provedorId: true,
         ordem: true,
-        numeroObtidoEm: true,
+        codigoRecebidoEm: true,
         custoBrlCentavos: true,
         custoAdicionalBrlCentavos: true,
       },
@@ -211,7 +218,7 @@ export class TentativaRepositorioPrisma implements TentativaRepositorio {
     for (const linha of linhas) {
       const anterior = resumos.get(linha.pedidoId);
       const custo =
-        linha.numeroObtidoEm === null
+        linha.codigoRecebidoEm === null
           ? 0n
           : (linha.custoBrlCentavos ?? 0n) + linha.custoAdicionalBrlCentavos;
       resumos.set(linha.pedidoId, {

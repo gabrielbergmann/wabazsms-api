@@ -16,9 +16,10 @@ export interface EstatisticaProvedor {
 }
 
 /**
- * Totais de um provedor num período (painel da plataforma, spec 010, RF29): tentativas com
- * número criadas no período, as que receberam código, a soma dos segundos do número ao código
- * e o custo em reais (custo + custo adicional), como no RF29 da 005.
+ * Totais de um provedor num período (painel da plataforma, spec 010, RF29), nas tentativas criadas
+ * nele: as que contam na taxa de entrega (`comCodigo` + `semCodigo` de `EstatisticaProvedor`), as
+ * que receberam código, a soma dos segundos do número ao código e o custo em reais (custo + custo
+ * adicional) das que receberam código, como no RF29 da 005.
  */
 export interface ResumoProvedorPeriodo {
   tentativas: number;
@@ -30,6 +31,7 @@ export interface ResumoProvedorPeriodo {
 /** Tentativas de um pedido para a listagem da plataforma (spec 010, RF21). */
 export interface ResumoTentativasPedido {
   tentativas: number;
+  /** Só das tentativas que receberam código. */
   custoBrlCentavos: bigint;
   /** Provedor da tentativa de maior ordem (a última). */
   provedorFinalId: string;
@@ -64,7 +66,7 @@ export interface TentativaRepositorio {
   provedoresUsadosComNumero(pedidoId: string): Promise<string[]>;
   estatisticasDesde(desde: Date): Promise<Map<string, EstatisticaProvedor>>;
   listar(filtro: FiltroTentativas): Promise<{ itens: TentativaComProvedor[]; total: number }>;
-  /** Soma de custo + custo adicional (reais) das tentativas com número, por pedido (RF29). */
+  /** Soma de custo + custo adicional (reais) das tentativas com código, por pedido (RF29). */
   custosPorPedidos(pedidoIds: readonly string[]): Promise<Map<string, bigint>>;
   /** Por id do provedor; período `[inicio, fim)` pela criação da tentativa. */
   resumirPorProvedor(inicio: Date, fim: Date): Promise<Map<string, ResumoProvedorPeriodo>>;

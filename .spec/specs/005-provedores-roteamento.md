@@ -753,8 +753,9 @@ PostgreSQL e Redis; servidores HTTP falsos de cada fornecedor).
   dias. (integração)
 - [ ] (RF28) Gerar o token duas vezes DEVE invalidar o primeiro (404 com ele) e o banco
   DEVE ter só o hash. (integração)
-- [ ] (RF29) `ConsultarCustosPorPedidos` DEVE somar custo e custo adicional de todas as
-  tentativas com número de cada pedido. (integração)
+- [ ] (RF29) `ConsultarCustosPorPedidos` DEVE somar custo e custo adicional só das
+  tentativas com código de cada pedido. Cobrança sem código (possível na OnlineSim) aparece só
+  no saldo do provedor. (integração)
 - [ ] (RF30) Tentativa com código de 31 dias DEVE ficar com `codigo` e `texto_sms` nulos e
   `codigos_apagados_em` preenchido; a de 29 dias, intacta. (integração)
 - [ ] (RNF03) Nos testes dos adaptadores, nenhum log capturado DEVE conter a credencial de

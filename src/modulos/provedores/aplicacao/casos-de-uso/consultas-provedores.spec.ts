@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, it } from '@jest/globals';
 import { AmbienteProvedores } from '../../../../../test/falsos/provedores.ambiente';
 import { AGORA, oferta, provedor, tentativa } from '../../../../../test/falsos/provedores.falsos';
 
+const CANCELADA_PELO_CLIENTE = {
+  codigoRecebidoEm: null,
+  status: 'CANCELADA',
+  motivoEncerramento: 'CLIENTE',
+} as const;
+
 describe('consultas do módulo provedores (contratos da 006 e da 010)', () => {
   let amb: AmbienteProvedores;
 
@@ -49,12 +55,19 @@ describe('consultas do módulo provedores (contratos da 006 e da 010)', () => {
   });
 
   it('ConsultarCustosPorPedidos soma por pedido e completa com zero', async () => {
-    await amb.tentativas.inserir(tentativa({ id: 'tent-3', custoAdicionalBrlCentavos: 30n }));
+    await amb.tentativas.inserir(
+      tentativa({ id: 'tent-3', codigoRecebidoEm: AGORA, custoAdicionalBrlCentavos: 30n }),
+    );
     expect(await amb.custos.executar({ pedidoIds: ['pedido-1', 'pedido-2', 'pedido-1'] })).toEqual({
-      'pedido-1': 930n,
+      'pedido-1': 630n,
       'pedido-2': 0n,
     });
     expect(await amb.custos.executar({ pedidoIds: [] })).toEqual({});
+    // Cancelada pelo cliente, sem código: o fornecedor devolveu o valor.
+    await amb.tentativas.inserir(
+      tentativa({ id: 'tent-4', pedidoId: 'pedido-2', ...CANCELADA_PELO_CLIENTE }),
+    );
+    expect(await amb.custos.executar({ pedidoIds: ['pedido-2'] })).toEqual({ 'pedido-2': 0n });
     await expect(
       amb.custos.executar({ pedidoIds: Array.from({ length: 101 }, (_, i) => String(i)) }),
     ).rejects.toMatchObject({ codigo: 'VALIDACAO_ENTRADA_INVALIDA' });
@@ -258,7 +271,11 @@ describe('consultas do módulo provedores (contratos da 006 e da 010)', () => {
 
     it('ResumirProvedoresPeriodo arredonda a taxa e o tempo para baixo', async () => {
       amb.tentativas.linhas.clear();
-      const base = { codigoRecebidoEm: null };
+      const base = {
+        codigoRecebidoEm: null,
+        status: 'CANCELADA',
+        motivoEncerramento: 'EXPIRACAO',
+      } as const;
       await amb.tentativas.inserir(tentativa({ id: 'a', ...base }));
       await amb.tentativas.inserir(tentativa({ id: 'b', ...base }));
       await amb.tentativas.inserir(
@@ -276,16 +293,30 @@ describe('consultas do módulo provedores (contratos da 006 e da 010)', () => {
       });
     });
 
+    it('ResumirProvedoresPeriodo ignora a cancelada pelo cliente e a em andamento', async () => {
+      amb.tentativas.linhas.clear();
+      await amb.tentativas.inserir(tentativa({ id: 'a', ...CANCELADA_PELO_CLIENTE }));
+      await amb.tentativas.inserir(
+        tentativa({ id: 'b', codigoRecebidoEm: null, status: 'AGUARDANDO_CODIGO' }),
+      );
+      const [sms24h] = await amb.resumirProvedores.executar({
+        inicio: AGORA,
+        fim: new Date(AGORA.getTime() + 1),
+      });
+      expect(sms24h).toMatchObject({ tentativas: 0, sucessos: 0, taxaEntregaBps: 0 });
+      expect(sms24h?.custo.centavos).toBe(0n);
+    });
+
     it('ResumirTentativasPorPedidos traz quantidade, custo e o provedor da última', async () => {
       await amb.tentativas.inserir(
-        tentativa({ id: 'tent-sem-numero', ordem: 3, numeroObtidoEm: null }),
+        tentativa({ id: 'tent-sem-codigo', ordem: 3, ...CANCELADA_PELO_CLIENTE }),
       );
       const resumo = await amb.resumirPorPedidos.executar({
         pedidoIds: ['pedido-1', 'pedido-2', 'pedido-1'],
       });
       expect(resumo.get('pedido-1')).toEqual({
         tentativas: 3,
-        custoBrlCentavos: 600n,
+        custoBrlCentavos: 300n,
         provedorFinal: { id: 'prov-sms24h', codigo: 'SMS24H', nome: 'sms24h' },
       });
       expect(resumo.get('pedido-2')).toEqual({

@@ -378,12 +378,9 @@ export class TentativaRepositorioMemoria implements TentativaRepositorio {
   custosPorPedidos(pedidoIds: readonly string[]): Promise<Map<string, bigint>> {
     const custos = new Map<string, bigint>();
     for (const item of this.linhas.values()) {
-      const { pedidoId, custoBrlCentavos, custoAdicionalBrlCentavos } = item.dados;
-      if (!pedidoIds.includes(pedidoId) || custoBrlCentavos === null) continue;
-      custos.set(
-        pedidoId,
-        (custos.get(pedidoId) ?? 0n) + custoBrlCentavos + custoAdicionalBrlCentavos,
-      );
+      const { pedidoId } = item.dados;
+      if (!pedidoIds.includes(pedidoId)) continue;
+      custos.set(pedidoId, (custos.get(pedidoId) ?? 0n) + custoCobrado(item));
     }
     return Promise.resolve(custos);
   }
@@ -402,8 +399,13 @@ export class TentativaRepositorioMemoria implements TentativaRepositorio {
         custoBrlCentavos: 0n,
       };
       const comCodigo = dados.codigoRecebidoEm !== null;
+      const semCodigo =
+        !comCodigo &&
+        dados.status === 'CANCELADA' &&
+        dados.motivoEncerramento !== null &&
+        dados.motivoEncerramento !== 'CLIENTE';
       resumos.set(dados.provedorId, {
-        tentativas: atual.tentativas + 1,
+        tentativas: atual.tentativas + (comCodigo || semCodigo ? 1 : 0),
         sucessos: atual.sucessos + (comCodigo ? 1 : 0),
         segundosAteCodigo:
           atual.segundosAteCodigo +
@@ -412,8 +414,7 @@ export class TentativaRepositorioMemoria implements TentativaRepositorio {
             : Math.floor(
                 (dados.codigoRecebidoEm.getTime() - dados.numeroObtidoEm.getTime()) / 1000,
               )),
-        custoBrlCentavos:
-          atual.custoBrlCentavos + (dados.custoBrlCentavos ?? 0n) + dados.custoAdicionalBrlCentavos,
+        custoBrlCentavos: atual.custoBrlCentavos + custoCobrado(item),
       });
     }
     return Promise.resolve(resumos);
@@ -427,13 +428,9 @@ export class TentativaRepositorioMemoria implements TentativaRepositorio {
     for (const item of ordenadas) {
       const dados = item.dados;
       const anterior = resumos.get(dados.pedidoId);
-      const custo =
-        dados.numeroObtidoEm === null
-          ? 0n
-          : (dados.custoBrlCentavos ?? 0n) + dados.custoAdicionalBrlCentavos;
       resumos.set(dados.pedidoId, {
         tentativas: (anterior?.tentativas ?? 0) + 1,
-        custoBrlCentavos: (anterior?.custoBrlCentavos ?? 0n) + custo,
+        custoBrlCentavos: (anterior?.custoBrlCentavos ?? 0n) + custoCobrado(item),
         provedorFinalId: dados.provedorId,
       });
     }
@@ -503,6 +500,13 @@ export class CacheOfertasMemoria implements CacheOfertasPorta {
   lerTaxas(codigos: readonly CodigoProvedor[]): Promise<Map<CodigoProvedor, TaxaEntrega>> {
     return Promise.resolve(new Map([...this.taxas].filter(([codigo]) => codigos.includes(codigo))));
   }
+}
+
+/** Como no repositório: sem código, o fornecedor não cobrou. */
+function custoCobrado({ dados }: Tentativa): bigint {
+  return dados.codigoRecebidoEm === null
+    ? 0n
+    : (dados.custoBrlCentavos ?? 0n) + dados.custoAdicionalBrlCentavos;
 }
 
 /** Oferta em cache em reais (mudanças sobrescrevem os campos). */
