@@ -82,6 +82,32 @@ describe('ChipSmsAdaptador contra fornecedor falso', () => {
     expect(registro.texto()).not.toContain(TOKEN);
   });
 
+  it('oferta: preço por país no formato da doc ({"73": 4.5})', async () => {
+    servidor.rota = () =>
+      ok([
+        {
+          code: 'wa',
+          servidores: [
+            { prices: { '73': 4.5, '1': 0.5 }, premiumPrices: { '73': 9.9 } },
+            { prices: { '73': '3.80' }, premiumPrices: { '1': 2 } },
+            { prices: { '1': 0.1 }, premiumPrices: null },
+          ],
+        },
+      ]);
+    expect(await adaptador().consultarOferta()).toEqual({
+      disponivel: true,
+      quantidade: null,
+      custo: Dinheiro.deCentavos(380n),
+      custoPremium: Dinheiro.deCentavos(990n),
+      taxaDeclarada: null,
+    });
+  });
+
+  it('oferta: sem preço para o país = indisponível', async () => {
+    servidor.rota = () => ok([{ code: 'wa', servidores: [{ prices: { '1': 2 } }] }]);
+    expect(await adaptador().consultarOferta()).toMatchObject({ disponivel: false });
+  });
+
   it('oferta: lista dentro de data, serviço ausente e sem preço', async () => {
     servidor.rota = () => ok({ data: [{ code: 'wa', servidores: [{ prices: 0 }] }] });
     expect(await adaptador().consultarOferta()).toMatchObject({
@@ -201,6 +227,8 @@ describe('ChipSmsAdaptador contra fornecedor falso', () => {
     [recusa('Compra já cancelada'), 'CANCELADA'],
     [recusa('SMS já recebido, não é possível cancelar'), 'CODIGO_JA_RECEBIDO'],
     [recusa('Aguarde 3 minutos para cancelar'), 'AINDA_NAO_PERMITIDO'],
+    [recusa('Limite diário de cancelamentos atingido'), 'NAO_CANCELAVEL'],
+    [recusa('Você atingiu o limite de cancelamentos de hoje'), 'NAO_CANCELAVEL'],
   ])('cancelamento %#', async (resposta, esperado) => {
     servidor.rota = () => resposta;
     expect(await adaptador().cancelar('9')).toBe(esperado);

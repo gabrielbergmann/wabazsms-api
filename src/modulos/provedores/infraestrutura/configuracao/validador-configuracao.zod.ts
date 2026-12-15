@@ -21,12 +21,6 @@ export class ValidadorConfiguracaoZod implements ValidadorConfiguracaoPorta {
   }
 
   completaParaAtivar(codigo: CodigoProvedor, configuracao: Record<string, unknown>): boolean {
-    const resultado = validarConfiguracao(codigo, configuracao, this.opcoes.producao);
-    if (!resultado.valida) return false;
-    if (codigo !== 'ONLINESIM') return true;
-    return (
-      resultado.configuracao['servico'] !== undefined &&
-      resultado.configuracao['pais'] !== undefined
-    );
+    return validarConfiguracao(codigo, configuracao, this.opcoes.producao).valida;
   }
 }

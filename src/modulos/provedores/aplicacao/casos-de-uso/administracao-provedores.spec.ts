@@ -85,7 +85,7 @@ describe('administração de provedores (contratos da 010)', () => {
     await amb.provedores.salvar(provedor('ONLINESIM', { ativo: false }));
     amb.validador.completa = false;
     await expect(amb.ativar.executar({ codigo: 'ONLINESIM', ator })).rejects.toMatchObject({
-      codigo: 'PROVEDORES_CREDENCIAL_AUSENTE',
+      codigo: 'PROVEDORES_CONFIGURACAO_INVALIDA',
     });
     amb.opcoes.producao = true;
     await expect(amb.ativar.executar({ codigo: 'SIMULADO', ator })).rejects.toMatchObject({

@@ -46,8 +46,12 @@ export type EstadoConsultado =
   | { tipo: 'CODIGO_RECEBIDO'; codigo: string; textoSms: string | null }
   | { tipo: 'ENCERRADA_PELO_PROVEDOR' };
 
+/**
+ * `NAO_CANCELAVEL`: o fornecedor recusou de vez (ex.: limite diário da ChipSMS). Insistir não
+ * adianta: a tentativa é encerrada só do nosso lado.
+ */
 export type ResultadoCancelamentoProvedor =
-  'CANCELADA' | 'AINDA_NAO_PERMITIDO' | 'CODIGO_JA_RECEBIDO';
+  'CANCELADA' | 'AINDA_NAO_PERMITIDO' | 'CODIGO_JA_RECEBIDO' | 'NAO_CANCELAVEL';
 
 /**
  * Interface única com os fornecedores de números (RF01, RF-ROT-01). Nenhum status, código ou

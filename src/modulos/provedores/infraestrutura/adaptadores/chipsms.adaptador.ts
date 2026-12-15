@@ -25,7 +25,8 @@ const envelope = z.object({
   data: z.unknown().optional(),
 });
 const decimal = z.union([z.number(), z.string()]);
-const precos = z.union([decimal, z.array(decimal)]);
+// Doc: `{"73": 4.5}`, o preço por id de país. Número e lista continuam aceitos.
+const precos = z.union([decimal, z.array(decimal), z.record(z.string(), decimal.nullable())]);
 const servidor = z.object({ prices: precos.nullish(), premiumPrices: precos.nullish() });
 const servico = z.object({ code: z.string(), servidores: z.array(servidor).default([]) });
 const listaServicos = z.union([
@@ -76,8 +77,15 @@ export class ChipSmsAdaptador implements ProvedorNumerosPorta {
         taxaDeclarada: null,
       };
     }
-    const custo = menorPreco(servicoWa.servidores.map((item) => item.prices));
-    const custoPremium = menorPreco(servicoWa.servidores.map((item) => item.premiumPrices));
+    const pais = String(this.configuracao.pais);
+    const custo = menorPreco(
+      servicoWa.servidores.map((item) => item.prices),
+      pais,
+    );
+    const custoPremium = menorPreco(
+      servicoWa.servidores.map((item) => item.premiumPrices),
+      pais,
+    );
     return {
       disponivel: custo !== null,
       // A ChipSMS não informa quantidade por serviço (guia).
@@ -162,6 +170,10 @@ export class ChipSmsAdaptador implements ProvedorNumerosPorta {
       if (!(erro instanceof RecusaChipSms)) throw erro;
       const mensagem = erro.mensagem;
       if (/codigo|sms/.test(mensagem)) return 'CODIGO_JA_RECEBIDO';
+      // Limite diário de cancelamentos (doc): repetir até o fim da janela não adianta.
+      if (mensagem.includes('limite') && /\bdia\b|diari|hoje/.test(mensagem)) {
+        return 'NAO_CANCELAVEL';
+      }
       if (/minuto|aguarde|tempo|limite/.test(mensagem)) return 'AINDA_NAO_PERMITIDO';
       if (mensagem.includes('cancelad')) return 'CANCELADA';
       throw erro.erroProvedor;
@@ -242,17 +254,17 @@ function normalizar(texto: string): string {
   return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 }
 
-/** Menor preço entre os servidores; `prices` pode vir como número, texto ou lista. */
+/**
+ * Menor preço entre os servidores para o país. `prices` vem como objeto por id de país (doc);
+ * número, texto ou lista também são aceitos.
+ */
 function menorPreco(
   valores: readonly (z.output<typeof precos> | null | undefined)[],
+  pais: string,
 ): bigint | null {
   let menor: bigint | null = null;
   for (const valor of valores) {
-    const lista = Array.isArray(valor)
-      ? valor
-      : valor === null || valor === undefined
-        ? []
-        : [valor];
+    const lista = precosDoPais(valor, pais);
     for (const item of lista) {
       const centavos = decimalParaCentavos(item, 'cima');
       if (centavos !== null && centavos > 0n && (menor === null || centavos < menor))
@@ -260,4 +272,17 @@ function menorPreco(
     }
   }
   return menor;
+}
+
+function precosDoPais(
+  valor: z.output<typeof precos> | null | undefined,
+  pais: string,
+): readonly (string | number)[] {
+  if (valor === null || valor === undefined) return [];
+  if (Array.isArray(valor)) return valor;
+  if (typeof valor === 'object') {
+    const doPais = valor[pais];
+    return doPais === null || doPais === undefined ? [] : [doPais];
+  }
+  return [valor];
 }

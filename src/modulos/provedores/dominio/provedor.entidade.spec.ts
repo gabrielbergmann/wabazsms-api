@@ -30,7 +30,7 @@ describe('Provedor', () => {
     provedor.configurar({ credencialCifrada: 'x', configuracao: { b: 2 } }, depois(1));
     expect(() => {
       provedor.ativar({ producao: false, configuracaoCompleta: false }, T0);
-    }).toThrow('PROVEDORES_CREDENCIAL_AUSENTE');
+    }).toThrow('PROVEDORES_CONFIGURACAO_INVALIDA');
     provedor.ativar({ producao: true, configuracaoCompleta: true }, depois(2));
     expect(provedor.podeRotear(depois(2))).toBe(true);
     expect(provedor.dados.atualizadoEm).toEqual(depois(2));

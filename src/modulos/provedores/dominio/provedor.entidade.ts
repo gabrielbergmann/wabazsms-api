@@ -123,8 +123,10 @@ export class Provedor {
   ativar(dados: { producao: boolean; configuracaoCompleta: boolean }, agora: Date): void {
     if (this.props.codigo === 'SIMULADO') {
       if (dados.producao) throw ProvedoresErros.simuladoEmProducao();
-    } else if (this.props.credencialCifrada === null || !dados.configuracaoCompleta) {
+    } else if (this.props.credencialCifrada === null) {
       throw ProvedoresErros.credencialAusente(this.props.codigo);
+    } else if (!dados.configuracaoCompleta) {
+      throw ProvedoresErros.configuracaoInvalida(['configuracao']);
     }
     this.atualizar(agora, { ativo: true });
   }

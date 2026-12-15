@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Dinheiro } from '../../../../compartilhado/dominio/dinheiro';
+import { Dinheiro, type Moeda } from '../../../../compartilhado/dominio/dinheiro';
 import type {
   CapacidadesProvedor,
   CompraNumero,
@@ -47,8 +47,11 @@ const compraV2 = z.object({
   activationId: z.union([z.string(), z.number()]),
   phoneNumber: z.union([z.string(), z.number()]),
   activationCost: decimal.optional(),
+  currency: z.union([z.string(), z.number()]).optional(),
   activationOperator: z.string().nullish(),
 });
+/** Código ISO 4217 numérico de cada moeda do catálogo. */
+const CODIGO_MOEDA: Readonly<Record<Moeda, number>> = { BRL: 986, USD: 840 };
 const estatisticas = z.array(
   z.object({
     id: z.string().optional(),
@@ -76,46 +79,29 @@ export class SmsActivateAdaptador implements ProvedorNumerosPorta {
   }
 
   async consultarOferta(): Promise<OfertaConsultada> {
-    const { servico, pais, formatoPrecos } = this.configuracao;
+    const { servico, pais } = this.configuracao;
     const texto = await this.chamar('oferta', {
       action: 'getPrices',
       service: servico,
       country: pais,
     });
-    const porPais = z
-      .record(z.string(), z.record(z.string(), z.unknown()))
-      .safeParse(lerJson(texto));
-    if (!porPais.success) throw this.http.falha('oferta', 'RESPOSTA_DESCONHECIDA', 'getPrices');
-    const bruto = porPais.data[String(pais)]?.[servico];
+    const json = lerJson(texto);
+    const porPais = objetoOuVazio(json);
+    if (porPais === null) throw this.falhaPrecos(`getPrices ${descreverFormato(json)}`);
+    const doPais = porPais[String(pais)];
+    if (doPais === undefined) return this.semOferta();
+    const porServico = objetoOuVazio(doPais);
+    if (porServico === null) throw this.falhaPrecos(`getPrices pais ${descreverFormato(doPais)}`);
+    const bruto = porServico[servico];
     if (bruto === undefined) return this.semOferta();
 
-    let custo: bigint | null = null;
-    let quantidade = 0;
-    if (formatoPrecos === 'CUSTO_CONTAGEM') {
-      const lido = precosCustoContagem.safeParse(bruto);
-      if (lido.success) {
-        custo = decimalParaCentavos(lido.data.cost, 'cima');
-        quantidade = Number(lido.data.count);
-      }
-    } else {
-      const lido = precosPrecoQuantidade.safeParse(bruto);
-      if (lido.success) {
-        for (const [preco, qtd] of Object.entries(lido.data)) {
-          const centavos = decimalParaCentavos(preco, 'cima');
-          const disponiveis = Number(qtd);
-          if (centavos === null || !Number.isInteger(disponiveis)) continue;
-          quantidade += disponiveis;
-          if (disponiveis > 0 && (custo === null || centavos < custo)) custo = centavos;
-        }
-      }
-    }
-    if (custo === null || !Number.isInteger(quantidade)) {
-      throw this.http.falha('oferta', 'RESPOSTA_DESCONHECIDA', 'getPrices');
-    }
+    const precos = this.lerPrecos(bruto);
+    if (precos === null) throw this.falhaPrecos(`getPrices servico ${descreverFormato(bruto)}`);
+    if (precos.custo === null) return this.semOferta();
     return {
-      disponivel: quantidade > 0,
-      quantidade,
-      custo: Dinheiro.deCentavos(custo, this.caps.moeda),
+      disponivel: precos.quantidade > 0,
+      quantidade: precos.quantidade,
+      custo: Dinheiro.deCentavos(precos.custo, this.caps.moeda),
       custoPremium: null,
       taxaDeclarada: await this.taxaDeclarada(),
     };
@@ -189,6 +175,25 @@ export class SmsActivateAdaptador implements ProvedorNumerosPorta {
     return Dinheiro.deCentavos(centavos, this.caps.moeda);
   }
 
+  /**
+   * Preço e estoque do serviço. Tenta primeiro o formato da configuração e depois o outro: o
+   * sms24h documenta `{preço: quantidade}`, mas se declara compatível com o sms-activate, que
+   * usa `{cost, count}`. `null` = formato ilegível; `custo` nulo = sem estoque em nenhum preço.
+   */
+  private lerPrecos(bruto: unknown): { custo: bigint | null; quantidade: number } | null {
+    const leitores = [lerCustoContagem, lerPrecoQuantidade];
+    if (this.configuracao.formatoPrecos === 'PRECO_QUANTIDADE') leitores.reverse();
+    for (const ler of leitores) {
+      const lidos = ler(bruto);
+      if (lidos !== null) return lidos;
+    }
+    return null;
+  }
+
+  private falhaPrecos(detalhe: string): ErroProvedor {
+    return this.http.falha('oferta', 'RESPOSTA_DESCONHECIDA', detalhe);
+  }
+
   private semOferta(): OfertaConsultada {
     return {
       disponivel: false,
@@ -249,8 +254,12 @@ export class SmsActivateAdaptador implements ProvedorNumerosPorta {
     if (!lida.success || telefone === null) {
       throw this.http.falha('compra', 'RESPOSTA_DESCONHECIDA', 'getNumberV2');
     }
+    // Custo em outra moeda (ex. rublo, 643) não é gravado: vale o custo da oferta.
+    const outraMoeda =
+      lida.data.currency !== undefined &&
+      Number(lida.data.currency) !== CODIGO_MOEDA[this.caps.moeda];
     const custo =
-      lida.data.activationCost === undefined
+      lida.data.activationCost === undefined || outraMoeda
         ? null
         : decimalParaCentavos(lida.data.activationCost, 'cima');
     return {
@@ -304,4 +313,60 @@ export class SmsActivateAdaptador implements ProvedorNumerosPorta {
 /** Centavos em texto decimal com duas casas (`165n` → `"1.65"`), sem ponto flutuante. */
 function centavosParaDecimal(centavos: bigint): string {
   return `${(centavos / 100n).toString()}.${(centavos % 100n).toString().padStart(2, '0')}`;
+}
+
+/** `{cost, count}` (sms-activate e SVN). Estoque zero mantém o custo. */
+function lerCustoContagem(bruto: unknown): { custo: bigint | null; quantidade: number } | null {
+  const lido = precosCustoContagem.safeParse(bruto);
+  if (!lido.success) return null;
+  const custo = decimalParaCentavos(lido.data.cost, 'cima');
+  const quantidade = Number(lido.data.count);
+  if (custo === null || !Number.isInteger(quantidade) || quantidade < 0) return null;
+  return { custo, quantidade };
+}
+
+/**
+ * `{preço: quantidade}` (sms24h): menor preço com estoque. Chaves que não são preço são
+ * ignoradas; sem nenhum par legível, o formato é outro. Objeto vazio = sem estoque.
+ */
+function lerPrecoQuantidade(bruto: unknown): { custo: bigint | null; quantidade: number } | null {
+  const lido = precosPrecoQuantidade.safeParse(bruto);
+  if (!lido.success) return null;
+  const pares = Object.entries(lido.data);
+  let custo: bigint | null = null;
+  let quantidade = 0;
+  let legiveis = 0;
+  for (const [preco, qtd] of pares) {
+    const centavos = decimalParaCentavos(preco, 'cima');
+    const disponiveis = Number(qtd);
+    if (centavos === null || !Number.isInteger(disponiveis) || disponiveis < 0) continue;
+    legiveis += 1;
+    quantidade += disponiveis;
+    if (disponiveis > 0 && (custo === null || centavos < custo)) custo = centavos;
+  }
+  if (pares.length > 0 && legiveis === 0) return null;
+  return { custo, quantidade };
+}
+
+/** Objeto JSON; a lista vazia do PHP (`[]`) vale como objeto vazio. `null` = outro formato. */
+function objetoOuVazio(valor: unknown): Record<string, unknown> | null {
+  if (Array.isArray(valor)) return valor.length === 0 ? {} : null;
+  const lido = z.record(z.string(), z.unknown()).safeParse(valor);
+  return lido.success ? lido.data : null;
+}
+
+/**
+ * Forma do valor sem os valores (tipos e até 4 chaves), para o log dizer que formato chegou.
+ * Sem `:` porque o registro corta o detalhe nesse caractere.
+ */
+function descreverFormato(valor: unknown): string {
+  if (valor === undefined) return 'nao-json';
+  if (valor === null) return 'nulo';
+  if (Array.isArray(valor)) return `lista(${String(valor.length)})`;
+  if (typeof valor === 'object') {
+    const chaves = Object.keys(valor);
+    const amostra = chaves.slice(0, 4).map((chave) => chave.replaceAll(':', '').slice(0, 10));
+    return `objeto(${amostra.join(',')}${chaves.length > 4 ? ',...' : ''})`;
+  }
+  return typeof valor;
 }

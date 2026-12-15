@@ -61,9 +61,9 @@ export const esquemaChipSms = z.strictObject({
 
 export const esquemaOnlineSim = z.strictObject({
   urlBase: urlBase('https://onlinesim.io/api'),
-  // Slug do WhatsApp e código do Brasil não confirmados no guia (ADR-010): sem padrão.
-  servico: z.string().min(1).optional(),
-  pais: z.number().int().min(0).optional(),
+  // Conferidos em 14/12/2026 no `getNumbersStats` público: Brasil = 55, WhatsApp = `whatsapp`.
+  servico: z.string().min(1).default('whatsapp'),
+  pais: z.number().int().min(0).default(55),
   limiteConsultasPorMinuto: limitePorMinuto(200),
   ...tempos(300, 900, 10),
 });

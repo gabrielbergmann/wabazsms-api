@@ -71,7 +71,8 @@ describe('OnlineSimAdaptador contra fornecedor falso', () => {
     });
     const req = servidor.recebidas[0];
     expect(req?.consulta.get('country')).toBe('55');
-    expect(req?.cabecalhos.authorization).toBe(`Bearer ${CHAVE}`);
+    // Método público: vai sem a chave.
+    expect(req?.cabecalhos.authorization).toBeUndefined();
 
     responder({ getNumbersStats: { services: { x: { slug: 'whatsapp', count: '0', price: 1 } } } });
     expect(await adaptador().consultarOferta()).toMatchObject({ disponivel: false, quantidade: 0 });
@@ -84,10 +85,11 @@ describe('OnlineSimAdaptador contra fornecedor falso', () => {
     expect(registro.texto()).not.toContain(CHAVE);
   });
 
-  it('sem serviço e país configurados não chama o fornecedor', async () => {
-    expect(await categoria(adaptador({}).consultarOferta())).toBe('RESPOSTA_DESCONHECIDA');
-    expect(await categoria(adaptador({}).comprarNumero())).toBe('RESPOSTA_DESCONHECIDA');
-    expect(servidor.recebidas).toHaveLength(0);
+  it('sem serviço e país configurados usa Brasil (55) e WhatsApp', async () => {
+    responder({ getNumbersStats: { services: {} } });
+    await adaptador({}).consultarOferta();
+    expect(servidor.recebidas[0]?.consulta.get('country')).toBe('55');
+    expect(servidor.recebidas[0]?.consulta.get('service')).toBe('whatsapp');
   });
 
   it('compra: getNum e depois getState para ler número e custo', async () => {
@@ -152,6 +154,8 @@ describe('OnlineSimAdaptador contra fornecedor falso', () => {
 
   it('estado desconhecido, erro de conta e corpo sem JSON', async () => {
     responder({ getState: [{ tzid: 7, response: 'TZ_NOVO' }] });
+    expect(await adaptador().consultarEstado('7')).toEqual({ tipo: 'AGUARDANDO_CODIGO' });
+    responder({ getState: [{ tzid: 7, response: 'OUTRA_COISA' }] });
     expect(await categoria(adaptador().consultarEstado('7'))).toBe('RESPOSTA_DESCONHECIDA');
     responder({ getState: { response: 'ACCOUNT_BLOCKED' } });
     expect(await categoria(adaptador().consultarEstado('7'))).toBe('CREDENCIAL_INVALIDA');
@@ -196,6 +200,7 @@ describe('OnlineSimAdaptador contra fornecedor falso', () => {
   it('saldo líquido do valor congelado', async () => {
     responder({ getBalance: { response: 1, balance: '10.509', zbalance: 0.5 } });
     expect(await adaptador().consultarSaldo()).toEqual(Dinheiro.deCentavos(1000n, 'USD'));
+    expect(servidor.recebidas.at(-1)?.cabecalhos.authorization).toBe(`Bearer ${CHAVE}`);
     responder({ getBalance: { response: '1', balance: 3 } });
     expect(await adaptador().consultarSaldo()).toEqual(Dinheiro.deCentavos(300n, 'USD'));
     responder({ getBalance: { response: 1, balance: 'x' } });

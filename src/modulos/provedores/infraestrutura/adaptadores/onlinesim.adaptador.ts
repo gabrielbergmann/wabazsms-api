@@ -32,7 +32,6 @@ const ERROS: Readonly<Record<string, CategoriaErroProvedor>> = {
   API_ACCESS_IP: 'CREDENCIAL_INVALIDA',
 };
 const OPERACAO_ENCERRADA = new Set(['ERROR_NO_OPERATIONS', 'ERROR_NO_ITEMS', 'ERROR_WRONG_TZID']);
-const AGUARDANDO = new Set(['TZ_NUM_WAIT', 'TZ_NUM_PREPARE', 'TZ_INPOOL']);
 
 const resposta = z.union([z.number(), z.string()]);
 const estatisticas = z.object({
@@ -80,11 +79,14 @@ export class OnlineSimAdaptador implements ProvedorNumerosPorta {
   }
 
   async consultarOferta(): Promise<OfertaConsultada> {
-    const { servico, pais } = this.exigirServico('oferta');
-    const dados = await this.chamar('oferta', 'getNumbersStats', {
-      country: pais,
-      service: servico,
-    });
+    const { servico, pais } = this.configuracao;
+    // Método público: sem a chave, uma chave errada não derruba também a consulta de oferta.
+    const dados = await this.chamar(
+      'oferta',
+      'getNumbersStats',
+      { country: pais, service: servico },
+      { autenticar: false },
+    );
     const lido = estatisticas.safeParse(dados);
     if (!lido.success) throw this.http.falha('oferta', 'RESPOSTA_DESCONHECIDA', 'getNumbersStats');
     const item =
@@ -114,12 +116,12 @@ export class OnlineSimAdaptador implements ProvedorNumerosPorta {
   }
 
   async comprarNumero(): Promise<NumeroComprado> {
-    const { servico, pais } = this.exigirServico('compra');
+    const { servico, pais } = this.configuracao;
     const dados = await this.chamar(
       'compra',
       'getNum',
       { service: servico, country: pais, number: 1 },
-      this.tempos.compraTimeoutMs,
+      { timeoutMs: this.tempos.compraTimeoutMs },
     );
     const lida = compra.safeParse(dados);
     if (!lida.success || lida.data.tzid === undefined) {
@@ -147,10 +149,10 @@ export class OnlineSimAdaptador implements ProvedorNumerosPorta {
     if (lida === null) return { tipo: 'ENCERRADA_PELO_PROVEDOR' };
     const codigo = typeof lida.msg === 'string' ? lida.msg.trim() : '';
     if (codigo !== '') return { tipo: 'CODIGO_RECEBIDO', codigo, textoSms: null };
-    if (lida.response === 'TZ_NUM_ANSWER' || AGUARDANDO.has(lida.response)) {
-      return { tipo: 'AGUARDANDO_CODIGO' };
-    }
     if (lida.response.startsWith('TZ_OVER')) return { tipo: 'ENCERRADA_PELO_PROVEDOR' };
+    // A doc só lista `TZ_NUM_ANSWER`. Outro `TZ_*` com a operação aberta e sem código é
+    // espera: o prazo da janela encerra a tentativa se nada chegar.
+    if (lida.response.startsWith('TZ_')) return { tipo: 'AGUARDANDO_CODIGO' };
     throw this.http.falha('estado', 'RESPOSTA_DESCONHECIDA', lida.response);
   }
 
@@ -190,14 +192,6 @@ export class OnlineSimAdaptador implements ProvedorNumerosPorta {
     return Dinheiro.deCentavos(total - congelado, 'USD');
   }
 
-  private exigirServico(operacao: string): { servico: string; pais: number } {
-    const { servico, pais } = this.configuracao;
-    if (servico === undefined || pais === undefined) {
-      throw this.http.falha(operacao, 'RESPOSTA_DESCONHECIDA', 'servico e pais nao configurados');
-    }
-    return { servico, pais };
-  }
-
   /** Operação pelo `tzid`; `null` se o fornecedor diz que ela não existe mais. */
   private async lerOperacao(
     nomeOperacao: string,
@@ -224,9 +218,9 @@ export class OnlineSimAdaptador implements ProvedorNumerosPorta {
     operacao: string,
     metodo: string,
     parametros: Record<string, string | number>,
-    timeoutMs?: number,
+    opcoes: { timeoutMs?: number; autenticar?: boolean } = {},
   ): Promise<unknown> {
-    const dados = await this.chamarSemErro(operacao, metodo, parametros, timeoutMs);
+    const dados = await this.chamarSemErro(operacao, metodo, parametros, opcoes);
     const lida = z.object({ response: resposta.optional() }).safeParse(dados);
     if (!lida.success) throw this.http.falha(operacao, 'RESPOSTA_DESCONHECIDA', metodo);
     const codigo = lida.data.response === undefined ? '1' : String(lida.data.response);
@@ -240,7 +234,7 @@ export class OnlineSimAdaptador implements ProvedorNumerosPorta {
     operacao: string,
     metodo: string,
     parametros: Record<string, string | number>,
-    timeoutMs: number = this.tempos.timeoutMs,
+    opcoes: { timeoutMs?: number; autenticar?: boolean } = {},
   ): Promise<unknown> {
     const url = new URL(`${this.configuracao.urlBase.replace(/\/$/, '')}/${metodo}.php`);
     for (const [nome, valor] of Object.entries(parametros))
@@ -249,8 +243,8 @@ export class OnlineSimAdaptador implements ProvedorNumerosPorta {
       operacao,
       metodo: 'GET',
       url,
-      cabecalhos: { authorization: `Bearer ${this.chave}` },
-      timeoutMs,
+      cabecalhos: opcoes.autenticar === false ? {} : { authorization: `Bearer ${this.chave}` },
+      timeoutMs: opcoes.timeoutMs ?? this.tempos.timeoutMs,
     });
     const categoria = categoriaPorStatus(respostaHttp.status);
     if (categoria !== null)

@@ -93,6 +93,13 @@ export class CancelarTentativaCasoDeUso {
       }
     }
 
+    if (resposta === 'NAO_CANCELAVEL') {
+      if (await this.trouxeCodigo(tentativa, adaptador, referencia)) {
+        return { resultado: 'CODIGO_JA_RECEBIDO' };
+      }
+      await this.confirmarCancelamento(tentativa.id, entrada.motivo);
+      return { resultado: 'CANCELADA' };
+    }
     if (resposta === 'CANCELADA') {
       await this.confirmarCancelamento(tentativa.id, entrada.motivo);
       return { resultado: 'CANCELADA' };

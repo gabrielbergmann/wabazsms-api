@@ -85,7 +85,7 @@ describe('configuração dos provedores', () => {
     });
   });
 
-  it('validador: normaliza juntando mudanças e exige serviço e país da OnlineSim para ativar', () => {
+  it('validador: normaliza juntando mudanças; OnlineSim ativa com o padrão Brasil/WhatsApp', () => {
     const validador = new ValidadorConfiguracaoZod(opcoesProvedores());
     expect(validador.normalizar('CHIPSMS', { servico: 'tg' }, { pais: 1 })).toMatchObject({
       servico: 'tg',
@@ -94,7 +94,11 @@ describe('configuração dos provedores', () => {
     expect(() => validador.normalizar('CHIPSMS', {}, { xpto: 1 })).toThrow(
       'PROVEDORES_CONFIGURACAO_INVALIDA',
     );
-    expect(validador.completaParaAtivar('ONLINESIM', {})).toBe(false);
+    expect(validador.completaParaAtivar('ONLINESIM', {})).toBe(true);
+    expect(validador.normalizar('ONLINESIM', {}, {})).toMatchObject({
+      servico: 'whatsapp',
+      pais: 55,
+    });
     expect(validador.completaParaAtivar('ONLINESIM', { servico: 'whatsapp', pais: 55 })).toBe(true);
     expect(validador.completaParaAtivar('SVN', {})).toBe(true);
     expect(validador.completaParaAtivar('SVN', { lang: 'ru' })).toBe(false);

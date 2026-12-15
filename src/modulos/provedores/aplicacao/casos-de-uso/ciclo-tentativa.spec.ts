@@ -211,6 +211,23 @@ describe('ciclo da tentativa no fornecedor', () => {
       expect(adaptador.operacoes).toEqual([]);
     });
 
+    it('fornecedor recusa de vez: encerra só do nosso lado, sem agendar de novo', async () => {
+      adaptador.cancelamento = 'NAO_CANCELAVEL';
+      expect(
+        (await amb.cancelar.executar({ tentativaId: 'tent-1', motivo: 'CLIENTE' })).resultado,
+      ).toBe('CANCELADA');
+      expect(amb.tentativas.obter('tent-1').dados.status).toBe('CANCELADA');
+    });
+
+    it('fornecedor recusa de vez mas o código já chegou: registra o código', async () => {
+      adaptador.cancelamento = 'NAO_CANCELAVEL';
+      adaptador.estado = { tipo: 'CODIGO_RECEBIDO', codigo: '112233', textoSms: null };
+      expect(
+        (await amb.cancelar.executar({ tentativaId: 'tent-1', motivo: 'CLIENTE' })).resultado,
+      ).toBe('CODIGO_JA_RECEBIDO');
+      expect(amb.tentativas.obter('tent-1').dados.codigo).toBe('112233');
+    });
+
     it('fornecedor diz que já há código: registra o código lido', async () => {
       adaptador.cancelamento = 'CODIGO_JA_RECEBIDO';
       adaptador.estado = { tipo: 'CODIGO_RECEBIDO', codigo: '654321', textoSms: null };

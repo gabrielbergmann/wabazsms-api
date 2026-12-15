@@ -31,8 +31,7 @@ export const ProvedoresErros = {
     new ErroDominio({
       codigo: 'PROVEDORES_CREDENCIAL_AUSENTE',
       tipo: 'REGRA_NEGOCIO',
-      mensagemUsuario:
-        'Cadastre a credencial e a configuração obrigatória do provedor antes de ativá-lo.',
+      mensagemUsuario: 'Cadastre a credencial do provedor antes de usá-lo.',
       contexto: { provedor: codigo },
     }),
 

@@ -94,15 +94,56 @@ describe('SmsActivateAdaptador (sms24h e SVN) contra fornecedor falso', () => {
     });
   });
 
-  it('serviço ausente na resposta = indisponível; formato estranho = resposta desconhecida', async () => {
-    responder({ getPrices: { corpo: { '73': {} } } });
+  it.each([
+    ['serviço ausente', { '73': {} }],
+    ['país ausente', { '1': { wa: { '5': 3 } } }],
+    ['lista vazia do PHP', []],
+    ['país com lista vazia', { '73': [] }],
+    ['estoque zerado em todos os preços', { '73': { wa: { '4.5': 0, '6': '0' } } }],
+    ['serviço sem preços', { '73': { wa: {} } }],
+  ])('sms24h: %s = indisponível, sem erro', async (_caso, corpo) => {
+    responder({ getPrices: { corpo } });
     expect(await sms24h().consultarOferta()).toMatchObject({ disponivel: false, quantidade: 0 });
-    responder({ getPrices: { corpo: { '73': { wa: { '4.5': 0 } } } } });
-    expect(await categoria(sms24h().consultarOferta())).toBe('RESPOSTA_DESCONHECIDA');
+    expect(registro.texto()).not.toContain('resposta de erro do provedor');
+  });
+
+  it('sms24h: aceita o formato custo/contagem do sms-activate', async () => {
+    responder({ getPrices: { corpo: { '73': { wa: { cost: 5, count: 12 } } } } });
+    expect(await sms24h().consultarOferta()).toEqual({
+      disponivel: true,
+      quantidade: 12,
+      custo: Dinheiro.deCentavos(500n),
+      custoPremium: null,
+      taxaDeclarada: null,
+    });
+  });
+
+  it('SVN: aceita o formato preço → quantidade', async () => {
+    responder({ getPrices: { corpo: { '73': { wa: { '0.20': 4 } } } } });
+    expect(await svn().consultarOferta()).toMatchObject({
+      disponivel: true,
+      quantidade: 4,
+      custo: Dinheiro.deCentavos(20n, 'USD'),
+    });
+  });
+
+  it('formato estranho = resposta desconhecida, com a forma (sem valores) no log', async () => {
     responder({ getPrices: 'texto solto' });
     expect(await categoria(sms24h().consultarOferta())).toBe('RESPOSTA_DESCONHECIDA');
+    expect(registro.texto()).toContain('getPrices nao-json');
+
     responder({ getPrices: { corpo: { '73': { wa: { cost: 1 } } } } });
     expect(await categoria(svn().consultarOferta())).toBe('RESPOSTA_DESCONHECIDA');
+    expect(registro.texto()).toContain('getPrices servico objeto(cost)');
+
+    responder({ getPrices: { corpo: { '73': { wa: { preco: { valor: 777 } } } } } });
+    expect(await categoria(sms24h().consultarOferta())).toBe('RESPOSTA_DESCONHECIDA');
+    expect(registro.texto()).toContain('getPrices servico objeto(preco)');
+    expect(registro.texto()).not.toContain('777');
+
+    responder({ getPrices: { corpo: { '73': 'wa' } } });
+    expect(await categoria(sms24h().consultarOferta())).toBe('RESPOSTA_DESCONHECIDA');
+    expect(registro.texto()).toContain('getPrices pais string');
   });
 
   it('SVN: oferta custo/contagem em dólar com taxa declarada e lang=en', async () => {
@@ -185,6 +226,21 @@ describe('SmsActivateAdaptador (sms24h e SVN) contra fornecedor falso', () => {
       await svn().comprarNumero({ idTentativa: 't', premium: false, custoMaximo: null }),
     ).toMatchObject({ custo: null, operadora: null });
     expect(servidor.recebidas.at(-1)?.consulta.has('maxPrice')).toBe(false);
+
+    // Custo em outra moeda (rublo) não vale; em dólar (840) vale.
+    const comMoeda = (currency: number) => ({
+      getNumberV2: {
+        corpo: { activationId: 2, phoneNumber: '5511912345678', activationCost: 12, currency },
+      },
+    });
+    responder(comMoeda(643));
+    expect(
+      await svn().comprarNumero({ idTentativa: 't', premium: false, custoMaximo: null }),
+    ).toMatchObject({ custo: null });
+    responder(comMoeda(840));
+    expect(
+      await svn().comprarNumero({ idTentativa: 't', premium: false, custoMaximo: null }),
+    ).toMatchObject({ custo: Dinheiro.deCentavos(1200n, 'USD') });
   });
 
   it.each([
