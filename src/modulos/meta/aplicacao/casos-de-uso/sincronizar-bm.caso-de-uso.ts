@@ -10,7 +10,7 @@ import type { BmMeta } from '../../dominio/conta-meta';
 import { FalhaMeta } from '../../dominio/falha-meta';
 import { traduzirFalhaMeta } from '../../dominio/tradutor-erro-meta';
 import { BM_META_REPOSITORIO, type BmMetaRepositorio } from '../portas/bm-meta.repositorio';
-import { META_GRAPH, type MetaGraphPorta } from '../portas/meta-graph.porta';
+import { META_GRAPH, type BmGraph, type MetaGraphPorta } from '../portas/meta-graph.porta';
 import {
   NUMERO_WABA_REPOSITORIO,
   type NumeroWabaRepositorio,
@@ -27,7 +27,8 @@ const ERRO_RECUSA = 'A Meta recusou a consulta desta BM. Tente sincronizar de no
 /**
  * Sincroniza uma BM (RF07, RF09): BM, depois cada WABA e os números dela, numa transação por
  * WABA (até 3 chamadas por WABA, RNF05). Erro de token marca a BM (RF11); outro erro grava a
- * mensagem simples e é relançado para a retentativa da fila.
+ * mensagem simples e é relançado para a retentativa da fila. A leitura da BM é opcional: o app
+ * não pede `business_management`, e a recusa dela não impede ler as WABAs e os números.
  */
 @Injectable()
 export class SincronizarBmCasoDeUso {
@@ -69,10 +70,12 @@ export class SincronizarBmCasoDeUso {
 
   private async sincronizar(bm: BmMeta): Promise<void> {
     const token = this.cifrador.decifrar(bm.tokenCifrado, contextoToken(bm.id));
-    const bmGraph = await this.graph.lerBm(token, bm.metaBmId);
+    const bmGraph = await this.lerBmSePermitido(token, bm.metaBmId);
+    let limiteDasWabas: string | null = null;
     for (const waba of await this.wabas.listarDaBm(bm.id)) {
       const wabaGraph = await this.graph.lerWaba(token, waba.metaWabaId);
       const numeros = await this.graph.listarNumeros(token, waba.metaWabaId);
+      limiteDasWabas ??= wabaGraph.limiteMensagens;
       const agora = this.relogio.agora();
       await this.transacao.emTransacao(async () => {
         await this.wabas.atualizar(waba.id, {
@@ -91,12 +94,31 @@ export class SincronizarBmCasoDeUso {
     }
     const agora = this.relogio.agora();
     await this.bms.atualizar(bm.id, {
-      nome: bmGraph.nome,
-      limiteMensagens: bmGraph.limiteMensagens,
+      ...(bmGraph === null
+        ? { limiteMensagens: limiteDasWabas ?? bm.limiteMensagens }
+        : { nome: bmGraph.nome, limiteMensagens: bmGraph.limiteMensagens }),
       ultimaSincronizacaoEm: agora,
       sincronizacaoSolicitadaEm: null,
       erroSincronizacao: null,
       atualizadoEm: agora,
     });
+  }
+
+  /**
+   * `null` quando a Meta recusa a leitura da BM: o nome gravado fica e o limite, que é o mesmo
+   * da BM, vem da WABA. Token inválido e falha transitória continuam subindo (RF11, RF21).
+   */
+  private async lerBmSePermitido(token: string, metaBmId: string): Promise<BmGraph | null> {
+    try {
+      return await this.graph.lerBm(token, metaBmId);
+    } catch (erro) {
+      if (!(erro instanceof FalhaMeta)) throw erro;
+      const traduzida = traduzirFalhaMeta(erro, 'GESTAO');
+      const recusada =
+        traduzida.classe === 'PERMANENTE' ||
+        (traduzida.classe === 'REAUTORIZACAO' && traduzida.motivo === 'PERMISSAO_REMOVIDA');
+      if (!recusada) throw erro;
+      return null;
+    }
   }
 }

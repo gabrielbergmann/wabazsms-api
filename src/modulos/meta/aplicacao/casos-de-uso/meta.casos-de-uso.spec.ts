@@ -1856,6 +1856,47 @@ describe('SincronizarBmCasoDeUso', () => {
     expect(kit.notificador.reautorizacoes).toHaveLength(1);
   });
 
+  it.each([10, 200, 100])(
+    'leitura da BM recusada (%i): sincroniza WABAs e números, com o limite da WABA',
+    async (codigo) => {
+      kit.bms.linhas.set(BM_ID, bm({ nome: 'Nome gravado', limiteMensagens: 'TIER_250' }));
+      kit.graph.falhaFixa.lerBm = falha(codigo);
+      kit.graph.waba = { ...kit.graph.waba, limiteMensagens: 'TIER_2K' };
+      kit.graph.numerosPorWaba.set(META_WABA, [numeroGraph('meta-num-1', '+55 11 98888-7777')]);
+
+      expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('SINCRONIZADA');
+      expect(kit.bms.obter(BM_ID)).toMatchObject({
+        status: 'CONECTADA',
+        nome: 'Nome gravado',
+        limiteMensagens: 'TIER_2K',
+        ultimaSincronizacaoEm: AGORA,
+        erroSincronizacao: null,
+      });
+      expect(kit.wabas.obter('waba-2').sincronizadaEm).toEqual(AGORA);
+      expect(kit.numeros.linhas.get('num-local-1')?.sincronizadoEm).toEqual(AGORA);
+      expect(kit.notificador.reautorizacoes).toHaveLength(0);
+    },
+  );
+
+  it('leitura da BM recusada e WABA sem limite: mantém o limite gravado', async () => {
+    kit.bms.linhas.set(BM_ID, bm({ limiteMensagens: 'TIER_250' }));
+    kit.graph.falhaFixa.lerBm = falha(200);
+    expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('SINCRONIZADA');
+    expect(kit.bms.obter(BM_ID).limiteMensagens).toBe('TIER_250');
+  });
+
+  it('falha transitória ao ler a BM: relança para a fila', async () => {
+    kit.graph.falhaFixa.lerBm = falha(null, null);
+    await expect(kit.sincronizar.executar({ bmId: BM_ID })).rejects.toBeInstanceOf(FalhaMeta);
+    expect(kit.bms.obter(BM_ID).ultimaSincronizacaoEm).toBeNull();
+  });
+
+  it('permissão recusada na WABA: a BM exige reautorização', async () => {
+    kit.graph.falhaFixa.lerWaba = falha(200);
+    expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('REAUTORIZACAO');
+    expect(kit.bms.obter(BM_ID).motivoReautorizacao).toBe('PERMISSAO_REMOVIDA');
+  });
+
   it('erro transitório: grava a mensagem simples e relança para a fila', async () => {
     kit.graph.falhaFixa.listarNumeros = falha(null, null);
     await expect(kit.sincronizar.executar({ bmId: BM_ID })).rejects.toBeInstanceOf(FalhaMeta);
