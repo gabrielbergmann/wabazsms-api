@@ -20,7 +20,8 @@ function origemDe(url: string | undefined): string | null {
  * CSRF (RF23; ADR-001.10 da spec 001): com cookie de sessão, método que altera estado só passa
  * se `Origin` (ou a origem do `Referer`) for a `APP_URL`. Sem cookie, não interfere. Rotas da
  * API pública (`CHAVE_API`, spec 009) ignoram o cookie (RF12): não há sessão para forjar, e a
- * guarda da chave responde `API_CHAVE_AUSENTE` a quem só manda o cookie.
+ * guarda da chave responde `API_CHAVE_AUSENTE` a quem só manda o cookie. O mesmo vale para as
+ * rotas da extensão (`EXTENSAO`, spec 012), que só aceitam o Bearer próprio.
  */
 @Injectable()
 export class GuardaOrigem implements CanActivate {
@@ -39,7 +40,7 @@ export class GuardaOrigem implements CanActivate {
       METADADO_POLITICA_ACESSO,
       [execucao.getHandler(), execucao.getClass()],
     );
-    if (politica === 'CHAVE_API') return true;
+    if (politica === 'CHAVE_API' || politica === 'EXTENSAO') return true;
     const req = execucao.switchToHttp().getRequest<Request>();
     if (!METODOS_QUE_ALTERAM.has(req.method)) return true;
 

@@ -9,6 +9,7 @@ import { PinoLogger } from 'nestjs-pino';
 import type { Ambiente } from '../../compartilhado/infraestrutura/config/ambiente.esquema';
 import { NotificacoesModulo } from '../notificacoes/notificacoes.modulo';
 import { OrganizacoesModulo } from '../organizacoes/organizacoes.modulo';
+import { AbrirSessaoExtensaoCasoDeUso } from './aplicacao/casos-de-uso/abrir-sessao-extensao.caso-de-uso';
 import { AceitarConviteNaSessaoCasoDeUso } from './aplicacao/casos-de-uso/aceitar-convite-na-sessao.caso-de-uso';
 import { AtivarDoisFatoresCasoDeUso } from './aplicacao/casos-de-uso/ativar-dois-fatores.caso-de-uso';
 import { BuscarUsuarioPorEmailCasoDeUso } from './aplicacao/casos-de-uso/buscar-usuario-por-email.caso-de-uso';
@@ -86,6 +87,7 @@ import { UsuarioRepositorioPrisma } from './infraestrutura/repositorios/usuario.
 type Config = ConfigService<Ambiente, true>;
 
 export const CASOS_DE_USO_IDENTIDADE = [
+  AbrirSessaoExtensaoCasoDeUso,
   AceitarConviteNaSessaoCasoDeUso,
   BloquearUsuarioCasoDeUso,
   DesbloquearUsuarioCasoDeUso,
@@ -233,6 +235,9 @@ function provedorGoogle(config: Config): ProvedorOidcGoogle {
     ObterUsuarioPlataformaCasoDeUso,
     BloquearUsuarioCasoDeUso,
     DesbloquearUsuarioCasoDeUso,
+    // Extensão de navegador (spec 012).
+    AbrirSessaoExtensaoCasoDeUso,
+    EncerrarSessaoCasoDeUso,
   ],
 })
 export class IdentidadeModulo {}

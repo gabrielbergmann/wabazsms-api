@@ -117,6 +117,9 @@ const PADROES_GERAIS: Readonly<Record<string, string>> = {
   WEBHOOKS_PERMITIR_REDE_PRIVADA: 'false',
   // Administração da plataforma (spec 010; RNF03, RF26).
   LIMITE_PLATAFORMA_POR_MINUTO: '60',
+  // Extensão de navegador (spec 012): lista vazia desliga o recurso.
+  EXTENSAO_IDS: '',
+  LIMITE_EXTENSAO_POR_MINUTO: '60',
   PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS: '1000000',
 };
 
@@ -193,6 +196,17 @@ const chaveMestra = z.base64().refine((valor) => Buffer.from(valor, 'base64').le
   error: 'precisa ter 32 bytes em base64',
 });
 
+/** Ids de extensão do Chromium (32 letras de `a` a `p`), separados por vírgula. */
+const idsExtensao = z
+  .string()
+  .transform((valor) =>
+    valor
+      .split(',')
+      .map((id) => id.trim())
+      .filter((id) => id !== ''),
+  )
+  .pipe(z.array(z.string().regex(/^[a-p]{32}$/)));
+
 export const esquemaAmbiente = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']),
@@ -219,6 +233,7 @@ export const esquemaAmbiente = z
     LIMITE_LANDING_IMAGENS_POR_MINUTO: inteiroPositivo,
     LIMITE_LANDING_PUBLICA_POR_MINUTO: inteiroPositivo,
     LIMITE_PLATAFORMA_POR_MINUTO: inteiroPositivo,
+    LIMITE_EXTENSAO_POR_MINUTO: inteiroPositivo,
 
     EMAIL_ADAPTADOR: z.enum(['smtp', 'ses']),
     EMAIL_REMETENTE: z.string().min(3),
@@ -361,6 +376,8 @@ export const esquemaAmbiente = z
     WEBHOOKS_RETENCAO_DIAS: inteiroPositivo,
     WEBHOOKS_CONCORRENCIA: inteiroPositivo,
     WEBHOOKS_PERMITIR_REDE_PRIVADA: z.stringbool(),
+
+    EXTENSAO_IDS: idsExtensao,
 
     PLATAFORMA_AJUSTE_MAXIMO_CENTAVOS: z.coerce.bigint().positive(),
   })

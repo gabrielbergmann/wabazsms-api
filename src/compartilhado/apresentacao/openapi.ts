@@ -7,6 +7,9 @@ export const CAMINHO_OPENAPI_JSON = 'v1/openapi.json';
 /** Esquema de segurança das rotas `/v1/publica` (spec 009, RF29): `security: [{ chaveApi: [] }]`. */
 export const ESQUEMA_SEGURANCA_CHAVE_API = 'chaveApi';
 
+/** Esquema de segurança das rotas `/v1/extensao` que leem com a sessão da extensão (spec 012). */
+export const ESQUEMA_SEGURANCA_EXTENSAO = 'sessaoExtensao';
+
 /**
  * Acréscimo de um módulo ao documento (esquemas e textos que o Swagger não gera dos
  * decorators, ex.: o evento de webhook da spec 009). O compartilhado não importa módulos: quem
@@ -64,6 +67,14 @@ export function criarDocumentoOpenApi(
           'Chave da API pública no cabeçalho `Authorization: Bearer <chave>`. Criada pelo Admin da organização em Integrações; o segredo aparece uma única vez.',
       },
       ESQUEMA_SEGURANCA_CHAVE_API,
+    )
+    .addBearerAuth(
+      {
+        type: 'http',
+        scheme: 'bearer',
+        description: 'Token da sessão da extensão de navegador (só leitura dos códigos).',
+      },
+      ESQUEMA_SEGURANCA_EXTENSAO,
     )
     .build();
   const documento = SwaggerModule.createDocument(app, configuracao);

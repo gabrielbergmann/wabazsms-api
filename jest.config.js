@@ -158,6 +158,38 @@ module.exports = {
       lines: 100,
       statements: 100,
     },
+    // Spec 012 (RNF06): toda decisão de aceitar ou recusar token e código da extensão com 100%.
+    './src/modulos/extensao/dominio/': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    './src/modulos/extensao/aplicacao/': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    './src/modulos/extensao/infraestrutura/adaptadores/': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
+    './src/modulos/identidade/aplicacao/casos-de-uso/{validar-sessao,abrir-sessao-extensao}.caso-de-uso.ts':
+      {
+        branches: 100,
+        functions: 100,
+        lines: 100,
+        statements: 100,
+      },
+    './src/modulos/identidade/apresentacao/sessao.guarda.ts': {
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    },
     // Spec 010 (RNF05): domínio e casos de uso da administração com 100% (ajuste e estorno
     // manuais, teto, motivo, períodos e indicadores do painel).
     './src/modulos/administracao/dominio/': {

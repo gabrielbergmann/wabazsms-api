@@ -144,6 +144,8 @@ export type SessaoAtualResposta = z.infer<typeof sessaoAtualEsquema>;
 export const sessaoResumoEsquema = z
   .object({
     id: z.uuid(),
+    /** `EXTENSAO`: acesso só de leitura da extensão de navegador (spec 012). */
+    tipo: z.enum(['APP', 'EXTENSAO']),
     criadaEm: z.iso.datetime(),
     ultimoUsoEm: z.iso.datetime(),
     expiraEm: z.iso.datetime(),

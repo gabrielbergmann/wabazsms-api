@@ -26,6 +26,13 @@ class ControladorApiPublica {
   }
 }
 
+class ControladorExtensao {
+  @DefinirPoliticaAcesso('EXTENSAO')
+  rota(): void {
+    return undefined;
+  }
+}
+
 function contexto(
   { method, cookies, cabecalhos }: RequisicaoFalsa,
   controlador: typeof ControladorApp = ControladorApp,
@@ -96,6 +103,14 @@ describe('GuardaOrigem', () => {
     expect(
       guarda.canActivate(
         contexto({ method: 'POST', cookies: comSessao, cabecalhos: {} }, ControladorApiPublica),
+      ),
+    ).toBe(true);
+  });
+
+  it('nao age nas rotas da extensao, que ignoram o cookie (spec 012, RF06)', () => {
+    expect(
+      guarda.canActivate(
+        contexto({ method: 'DELETE', cookies: comSessao, cabecalhos: {} }, ControladorExtensao),
       ),
     ).toBe(true);
   });

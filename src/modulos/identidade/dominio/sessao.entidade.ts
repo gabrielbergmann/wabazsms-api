@@ -1,8 +1,17 @@
+/**
+ * `APP`: sessão do app, no cookie. `EXTENSAO`: só leitura, da extensão de navegador, no Bearer
+ * (ADR-003 da spec 012). Um tipo nunca vale no lugar do outro.
+ */
+export type TipoSessao = 'APP' | 'EXTENSAO';
+
 export interface PropsSessao {
   /** Id público (UUID v7), mostrado na lista de sessões. */
   id: string;
   /** SHA-256 do token do cookie; o token em si nunca é guardado. */
   hashToken: string;
+  tipo: TipoSessao;
+  /** Extensão que recebeu a sessão; `null` na sessão do app. */
+  extensaoId: string | null;
   usuarioId: string;
   organizacaoAtivaId: string | null;
   segundoFatorVerificado: boolean;
@@ -25,6 +34,8 @@ export interface NovaSessao {
   usuarioId: string;
   organizacaoAtivaId: string | null;
   segundoFatorVerificado: boolean;
+  /** Preenchido só na sessão da extensão; é o que define o tipo. */
+  extensaoId?: string;
   ip: string;
   agenteUsuario: string;
   agora: Date;
@@ -41,6 +52,8 @@ export class Sessao {
     return new Sessao({
       id: nova.id,
       hashToken: nova.hashToken,
+      tipo: nova.extensaoId === undefined ? 'APP' : 'EXTENSAO',
+      extensaoId: nova.extensaoId ?? null,
       usuarioId: nova.usuarioId,
       organizacaoAtivaId: nova.organizacaoAtivaId,
       segundoFatorVerificado: nova.segundoFatorVerificado,
@@ -61,6 +74,12 @@ export class Sessao {
   }
   get hashToken(): string {
     return this.props.hashToken;
+  }
+  get tipo(): TipoSessao {
+    return this.props.tipo;
+  }
+  get extensaoId(): string | null {
+    return this.props.extensaoId;
   }
   get usuarioId(): string {
     return this.props.usuarioId;

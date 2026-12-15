@@ -70,6 +70,21 @@ describe('validarAmbiente', () => {
     );
   });
 
+  it('le os ids da extensao separados por virgula e recusa id malformado (spec 012)', () => {
+    const id = 'abcdefghijklmnopabcdefghijklmnop';
+    const outro = 'ponmlkjihgfedcbaponmlkjihgfedcba';
+    expect(validarAmbiente({}).EXTENSAO_IDS).toEqual([]);
+    expect(validarAmbiente({ EXTENSAO_IDS: '' }).EXTENSAO_IDS).toEqual([]);
+    expect(validarAmbiente({ EXTENSAO_IDS: ` ${id}, ${outro} ,` }).EXTENSAO_IDS).toEqual([
+      id,
+      outro,
+    ]);
+    expect(validarAmbiente({}).LIMITE_EXTENSAO_POR_MINUTO).toBe(60);
+    for (const invalido of ['abc', id.toUpperCase(), '*', `${id};${outro}`]) {
+      expect(nomesComErro({ EXTENSAO_IDS: invalido })).toContain('EXTENSAO_IDS');
+    }
+  });
+
   it('trata variavel vazia como ausente', () => {
     expect(validarAmbiente({ PORTA: '' }).PORTA).toBe(3333);
   });

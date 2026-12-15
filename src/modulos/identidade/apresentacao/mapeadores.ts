@@ -15,6 +15,7 @@ export function paraListaSessoesResposta(sessoes: readonly SessaoResumo[]): List
   return {
     itens: sessoes.map((sessao) => ({
       id: sessao.id,
+      tipo: sessao.tipo,
       criadaEm: sessao.criadaEm.toISOString(),
       ultimoUsoEm: sessao.ultimoUsoEm.toISOString(),
       expiraEm: sessao.expiraEm.toISOString(),

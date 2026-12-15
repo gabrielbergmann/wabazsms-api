@@ -4371,6 +4371,122 @@
         ]
       }
     },
+    "/v1/extensao/autorizacoes": {
+      "post": {
+        "operationId": "autorizarExtensao",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutorizarExtensao"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutorizacaoExtensao"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Autoriza a extensão e devolve o endereço de retorno com o código de uso único",
+        "tags": [
+          "extensao"
+        ]
+      }
+    },
+    "/v1/extensao/sessoes": {
+      "post": {
+        "operationId": "conectarExtensao",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConectarExtensao"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensaoConectada"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Troca o código de autorização pelo token da extensão (PKCE S256)",
+        "tags": [
+          "extensao"
+        ]
+      }
+    },
+    "/v1/extensao/pedidos": {
+      "get": {
+        "operationId": "listarPedidosExtensao",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListaPedidosExtensao"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessaoExtensao": []
+          }
+        ],
+        "summary": "Pedidos abertos da organização com o código, para a extensão",
+        "tags": [
+          "extensao"
+        ]
+      }
+    },
+    "/v1/extensao/sessao": {
+      "delete": {
+        "operationId": "desconectarExtensao",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "sessaoExtensao": []
+          }
+        ],
+        "summary": "Encerra a sessão da extensão",
+        "tags": [
+          "extensao"
+        ]
+      }
+    },
     "/v1/plataforma/painel": {
       "get": {
         "operationId": "obterPainelPlataforma",
@@ -7292,6 +7408,12 @@
         "bearerFormat": "wsms_<prefixo>_<segredo>",
         "type": "http",
         "description": "Chave da API pública no cabeçalho `Authorization: Bearer <chave>`. Criada pelo Admin da organização em Integrações; o segredo aparece uma única vez."
+      },
+      "sessaoExtensao": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http",
+        "description": "Token da sessão da extensão de navegador (só leitura dos códigos)."
       }
     },
     "schemas": {
@@ -7786,6 +7908,13 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "APP",
+              "EXTENSAO"
+            ]
+          },
           "criadaEm": {
             "type": "string",
             "format": "date-time",
@@ -7813,6 +7942,7 @@
         },
         "required": [
           "id",
+          "tipo",
           "criadaEm",
           "ultimoUsoEm",
           "expiraEm",
@@ -12000,6 +12130,172 @@
                 "nivel",
                 "precoCentavos",
                 "disponivel"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "itens"
+        ],
+        "additionalProperties": false
+      },
+      "AutorizarExtensao": {
+        "type": "object",
+        "properties": {
+          "extensaoId": {
+            "type": "string",
+            "pattern": "^[a-p]{32}$"
+          },
+          "desafio": {
+            "type": "string",
+            "pattern": "^[\\w-]{43}$"
+          },
+          "estado": {
+            "type": "string",
+            "pattern": "^[\\w-]{22,128}$"
+          }
+        },
+        "required": [
+          "extensaoId",
+          "desafio",
+          "estado"
+        ],
+        "additionalProperties": false
+      },
+      "AutorizacaoExtensao": {
+        "type": "object",
+        "properties": {
+          "enderecoRetorno": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expiraEm": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "enderecoRetorno",
+          "expiraEm"
+        ],
+        "additionalProperties": false
+      },
+      "ConectarExtensao": {
+        "type": "object",
+        "properties": {
+          "extensaoId": {
+            "type": "string",
+            "pattern": "^[a-p]{32}$"
+          },
+          "codigo": {
+            "type": "string",
+            "pattern": "^[\\w-]{43}$"
+          },
+          "verificador": {
+            "type": "string",
+            "pattern": "^[\\w.~-]{43,128}$"
+          }
+        },
+        "required": [
+          "extensaoId",
+          "codigo",
+          "verificador"
+        ],
+        "additionalProperties": false
+      },
+      "ExtensaoConectada": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "expiraEm": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "usuario": {
+            "type": "object",
+            "properties": {
+              "nome": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "nome"
+            ],
+            "additionalProperties": false
+          },
+          "organizacao": {
+            "type": "object",
+            "properties": {
+              "nome": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "nome"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "token",
+          "expiraEm",
+          "usuario",
+          "organizacao"
+        ],
+        "additionalProperties": false
+      },
+      "ListaPedidosExtensao": {
+        "type": "object",
+        "properties": {
+          "itens": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "numeroTelefone": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "AGUARDANDO_CODIGO",
+                    "CODIGO_RECEBIDO"
+                  ]
+                },
+                "codigoRecebido": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "codigoRecebidoEm": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "janelaExpiraEm": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "id",
+                "numeroTelefone",
+                "status",
+                "codigoRecebido",
+                "codigoRecebidoEm",
+                "janelaExpiraEm"
               ],
               "additionalProperties": false
             }

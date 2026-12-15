@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { RELOGIO, type Relogio } from '../../../../compartilhado/aplicacao/relogio.porta';
 import { IdentidadeErros } from '../../dominio/identidade.erros';
-import type { Sessao } from '../../dominio/sessao.entidade';
+import type { Sessao, TipoSessao } from '../../dominio/sessao.entidade';
 import type { Usuario } from '../../dominio/usuario.entidade';
 import { OPCOES_IDENTIDADE, type OpcoesIdentidade } from '../opcoes-identidade';
 import {
@@ -24,7 +24,8 @@ export interface SessaoValidada {
 }
 
 /**
- * Valida o token do cookie a cada requisição (guarda global): sessão vigente, usuário ativo,
+ * Valida o token a cada requisição (guarda global): sessão do tipo esperado pela rota (RF06 da
+ * spec 012: cookie só `APP`, Bearer da extensão só `EXTENSAO`), vigente, usuário ativo,
  * organização ativa resolvida (RF25) e renovação do último uso no máximo uma vez por minuto.
  * Também é a porta `ValidadorSessao` que a spec 003 usa no SSE.
  */
@@ -41,10 +42,10 @@ export class ValidarSessaoCasoDeUso {
     private readonly encerrarSessoes: EncerrarSessoesDoUsuarioCasoDeUso,
   ) {}
 
-  async executar(entrada: { token: string }): Promise<SessaoValidada> {
+  async executar(entrada: { token: string; tipo: TipoSessao }): Promise<SessaoValidada> {
     const agora = this.relogio.agora();
     const sessao = await this.sessoes.buscarPorHash(this.geradorToken.hash(entrada.token));
-    if (sessao === null) throw IdentidadeErros.naoAutenticado();
+    if (sessao?.tipo !== entrada.tipo) throw IdentidadeErros.naoAutenticado();
     if (!sessao.estaVigente(agora, this.opcoes.sessao)) {
       await this.sessoes.remover(sessao);
       throw IdentidadeErros.naoAutenticado();

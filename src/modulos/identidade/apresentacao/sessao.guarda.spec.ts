@@ -10,6 +10,7 @@ import {
   OPCOES_TESTE,
   semearUsuario,
 } from '../../../../test/falsos/identidade';
+import { AcessoExtensao } from '../../../compartilhado/apresentacao/acesso/acesso-extensao.decorator';
 import {
   ApenasSessao,
   DefinirPoliticaAcesso,
@@ -42,6 +43,11 @@ class Rotas {
   }
 
   semPolitica(): void {
+    return undefined;
+  }
+
+  @AcessoExtensao('pedidos:ler')
+  daExtensao(): void {
     return undefined;
   }
 
@@ -118,12 +124,13 @@ describe('SessaoGuarda', () => {
   const executar = (rota: keyof Rotas, req: RequisicaoFalsa) =>
     guarda.canActivate(new ExecutionContextHost([req, resposta], Rotas, Rotas.prototype[rota]));
 
-  async function sessaoDe(usuarioId: string): Promise<string> {
+  async function sessaoDe(usuarioId: string, extensaoId?: string): Promise<string> {
     const { token } = await kit.modulo.get(CriarSessaoCasoDeUso).executar({
       usuarioId,
       segundoFatorVerificado: true,
       ip: 'ip',
       agenteUsuario: 'a',
+      ...(extensaoId === undefined ? {} : { extensaoId, organizacaoAtivaId: 'org-1' }),
     });
     return token;
   }
@@ -160,6 +167,51 @@ describe('SessaoGuarda', () => {
       await codigoDoErro(executar('daSessao', requisicao({ wabazsms_sessao: 'invalido' }))),
     ).toBe('IDENTIDADE_NAO_AUTENTICADO');
     expect(apagados).toEqual(['wabazsms_sessao']);
+  });
+
+  describe('política EXTENSAO (RF06 da spec 012)', () => {
+    const ID_EXTENSAO = 'abcdefghijklmnopabcdefghijklmnop';
+    const bearer = (token: string, cookies: Record<string, string> = {}) =>
+      requisicao(cookies, { authorization: `Bearer ${token}` });
+
+    it('aceita o Bearer da extensão e preenche o contexto', async () => {
+      const usuario = semearUsuario(falsos);
+      const req = bearer(await sessaoDe(usuario.id, ID_EXTENSAO));
+      expect(await executar('daExtensao', req)).toBe(true);
+      expect(req.contexto).toMatchObject({ usuarioId: usuario.id, organizacaoId: 'org-1' });
+    });
+
+    it('recusa token do app no Bearer, token no cookie, esquema errado e ausência', async () => {
+      const usuario = semearUsuario(falsos);
+      const doApp = await sessaoDe(usuario.id);
+      const daExtensao = await sessaoDe(usuario.id, ID_EXTENSAO);
+      for (const req of [
+        bearer(doApp),
+        bearer(doApp, { wabazsms_sessao: doApp }),
+        bearer('invalido'),
+        requisicao(),
+        requisicao({ wabazsms_sessao: doApp }),
+        requisicao({ wabazsms_sessao: daExtensao }),
+        requisicao({}, { authorization: `Basic ${daExtensao}` }),
+        requisicao({}, { authorization: `Bearer ${daExtensao} extra` }),
+      ]) {
+        expect(await codigoDoErro(executar('daExtensao', req))).toBe('IDENTIDADE_NAO_AUTENTICADO');
+      }
+      // A recusa da extensão não mexe no cookie do app.
+      expect(apagados).toEqual([]);
+    });
+
+    it('o token da extensão não vale nas rotas do app, nem no cookie nem no Bearer', async () => {
+      const usuario = semearUsuario(falsos);
+      const token = await sessaoDe(usuario.id, ID_EXTENSAO);
+      for (const rota of ['daSessao', 'verificada'] as const) {
+        for (const req of [requisicao({ wabazsms_sessao: token }), bearer(token)]) {
+          expect(await codigoDoErro(executar(rota, req))).toBe('IDENTIDADE_NAO_AUTENTICADO');
+        }
+      }
+      // A recusa por tipo não encerra a sessão da extensão.
+      expect(await executar('daExtensao', bearer(token))).toBe(true);
+    });
   });
 
   it('usuário bloqueado recebe 403 sem apagar o cookie aqui', async () => {

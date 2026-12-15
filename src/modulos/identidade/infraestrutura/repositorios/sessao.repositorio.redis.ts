@@ -11,6 +11,9 @@ const chaveIndice = (usuarioId: string): string => `usuario:${usuarioId}:sessoes
 /** Valor guardado no Redis (validado na leitura). O hash é a própria chave. */
 const sessaoGuardadaEsquema = z.object({
   id: z.string(),
+  // Sessão gravada antes da spec 012 não tem tipo nem extensão: é do app (RF09).
+  tipo: z.enum(['APP', 'EXTENSAO']).default('APP'),
+  extensaoId: z.string().nullable().default(null),
   usuarioId: z.string(),
   organizacaoAtivaId: z.string().nullable(),
   segundoFatorVerificado: z.boolean(),
@@ -25,6 +28,8 @@ function serializar(sessao: Sessao): string {
   const props = sessao.paraProps();
   return JSON.stringify({
     id: props.id,
+    tipo: props.tipo,
+    extensaoId: props.extensaoId,
     usuarioId: props.usuarioId,
     organizacaoAtivaId: props.organizacaoAtivaId,
     segundoFatorVerificado: props.segundoFatorVerificado,
@@ -40,6 +45,8 @@ function desserializar(hash: string, valor: string | null): Sessao | null {
   if (valor === null) return null;
   const lido = sessaoGuardadaEsquema.safeParse(JSON.parse(valor));
   if (!lido.success) return null;
+  // Valor incoerente nunca vira sessão do app, que pode mais que a da extensão.
+  if ((lido.data.tipo === 'EXTENSAO') !== (lido.data.extensaoId !== null)) return null;
   return Sessao.reconstituir({
     ...lido.data,
     hashToken: hash,

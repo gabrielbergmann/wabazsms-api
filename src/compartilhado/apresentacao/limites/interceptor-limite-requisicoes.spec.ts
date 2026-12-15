@@ -58,6 +58,12 @@ class ControladorTeste {
   }
 
   @Get()
+  @LimitarRequisicoes('extensao')
+  extensao(): void {
+    /* rota de teste */
+  }
+
+  @Get()
   livre(): void {
     /* rota de teste */
   }
@@ -82,6 +88,7 @@ const config = new ConfigService<Ambiente, true>({
   LIMITE_LANDING_IMAGENS_POR_MINUTO: 30,
   LIMITE_LANDING_PUBLICA_POR_MINUTO: 120,
   LIMITE_PLATAFORMA_POR_MINUTO: 60,
+  LIMITE_EXTENSAO_POR_MINUTO: 60,
 });
 
 function execucao(
@@ -128,6 +135,10 @@ describe('InterceptorLimiteRequisicoes', () => {
       interceptor.intercept(execucao('plataforma', { usuarioId: 'u-1' }, {}), handler),
     );
     await lastValueFrom(interceptor.intercept(execucao('plataforma', {}, {}), handler));
+    await lastValueFrom(
+      interceptor.intercept(execucao('extensao', { sessaoId: 's-1' }, {}), handler),
+    );
+    await lastValueFrom(interceptor.intercept(execucao('extensao', {}, {}), handler));
 
     expect(limitador.chamadas).toEqual([
       { chave: 'autenticacao:ip:10.0.0.1', limite: 10, janelaSegundos: 60 },
@@ -140,6 +151,8 @@ describe('InterceptorLimiteRequisicoes', () => {
       { chave: 'landingPublica:ip:10.0.0.1', limite: 120, janelaSegundos: 60 },
       { chave: 'plataforma:usuario:u-1', limite: 60, janelaSegundos: 60 },
       { chave: 'plataforma:ip:10.0.0.1', limite: 60, janelaSegundos: 60 },
+      { chave: 'extensao:sessao:s-1', limite: 60, janelaSegundos: 60 },
+      { chave: 'extensao:ip:10.0.0.1', limite: 60, janelaSegundos: 60 },
     ]);
   });
 

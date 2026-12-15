@@ -68,7 +68,7 @@ describe('sessões', () => {
     });
     const { token } = await nova(usuario.id);
 
-    const validada = await validar.executar({ token });
+    const validada = await validar.executar({ token, tipo: 'APP' });
     expect(validada.usuario.id).toBe(usuario.id);
     expect(validada.doisFatoresAtivo).toBe(false);
     expect(validada.sessao.organizacaoAtivaId).toBe('org-1');
@@ -76,24 +76,78 @@ describe('sessões', () => {
     expect(falsos.sessoes.porHash.get(hash)?.sessao.organizacaoAtivaId).toBe('org-1');
 
     falsos.relogio.avancar(30);
-    await validar.executar({ token });
+    await validar.executar({ token, tipo: 'APP' });
     expect(falsos.sessoes.porHash.get(hash)?.sessao.ultimoUsoEm).not.toEqual(
       falsos.relogio.agora(),
     );
     falsos.relogio.avancar(31);
-    await validar.executar({ token });
+    await validar.executar({ token, tipo: 'APP' });
     expect(falsos.sessoes.porHash.get(hash)?.sessao.ultimoUsoEm).toEqual(falsos.relogio.agora());
   });
 
   it('recusa token desconhecido e apaga sessão vencida por inatividade', async () => {
     const usuario = semearUsuario(falsos);
-    expect(await codigoDoErro(validar.executar({ token: 'nada' }))).toBe(
+    expect(await codigoDoErro(validar.executar({ token: 'nada', tipo: 'APP' }))).toBe(
       'IDENTIDADE_NAO_AUTENTICADO',
     );
     const { token } = await nova(usuario.id);
     falsos.relogio.avancar(86400);
-    expect(await codigoDoErro(validar.executar({ token }))).toBe('IDENTIDADE_NAO_AUTENTICADO');
+    expect(await codigoDoErro(validar.executar({ token, tipo: 'APP' }))).toBe(
+      'IDENTIDADE_NAO_AUTENTICADO',
+    );
     expect(falsos.sessoes.porHash.size).toBe(0);
+  });
+
+  it('só aceita o tipo de sessão esperado pela rota (RF06 da spec 012)', async () => {
+    const usuario = semearUsuario(falsos);
+    const doApp = await nova(usuario.id, 'org-1');
+    const daExtensao = await criarSessao.executar({
+      usuarioId: usuario.id,
+      segundoFatorVerificado: true,
+      organizacaoAtivaId: 'org-1',
+      extensaoId: 'abcdefghijklmnopabcdefghijklmnop',
+      ip: '203.0.113.10',
+      agenteUsuario: 'jest',
+    });
+    expect(doApp.sessao).toMatchObject({ tipo: 'APP', extensaoId: null });
+    expect(daExtensao.sessao.tipo).toBe('EXTENSAO');
+
+    const aceita = async (token: string, tipo: 'APP' | 'EXTENSAO') =>
+      (await validar.executar({ token, tipo })).sessao.tipo;
+    expect(await aceita(doApp.token, 'APP')).toBe('APP');
+    expect(await aceita(daExtensao.token, 'EXTENSAO')).toBe('EXTENSAO');
+    expect(await codigoDoErro(aceita(doApp.token, 'EXTENSAO'))).toBe('IDENTIDADE_NAO_AUTENTICADO');
+    expect(await codigoDoErro(aceita(daExtensao.token, 'APP'))).toBe('IDENTIDADE_NAO_AUTENTICADO');
+    // Recusar pelo tipo não encerra nenhuma das duas.
+    expect(falsos.sessoes.doUsuario(usuario.id)).toHaveLength(2);
+  });
+
+  it('a sessão da extensão vence com 24 h sem uso e com 7 dias de vida (RF07 da spec 012)', async () => {
+    const usuario = semearUsuario(falsos);
+    const abrir = () =>
+      criarSessao.executar({
+        usuarioId: usuario.id,
+        segundoFatorVerificado: false,
+        organizacaoAtivaId: 'org-1',
+        extensaoId: 'abcdefghijklmnopabcdefghijklmnop',
+        ip: '203.0.113.10',
+        agenteUsuario: 'jest',
+      });
+    const parada = await abrir();
+    falsos.relogio.avancar(86401);
+    expect(await codigoDoErro(validar.executar({ token: parada.token, tipo: 'EXTENSAO' }))).toBe(
+      'IDENTIDADE_NAO_AUTENTICADO',
+    );
+
+    const emUso = await abrir();
+    for (let horas = 0; horas < 7 * 24 - 12; horas += 12) {
+      falsos.relogio.avancar(12 * 3600);
+      await validar.executar({ token: emUso.token, tipo: 'EXTENSAO' });
+    }
+    falsos.relogio.avancar(12 * 3600 + 1);
+    expect(await codigoDoErro(validar.executar({ token: emUso.token, tipo: 'EXTENSAO' }))).toBe(
+      'IDENTIDADE_NAO_AUTENTICADO',
+    );
   });
 
   it('usuário bloqueado ou apagado perde todas as sessões', async () => {
@@ -101,13 +155,15 @@ describe('sessões', () => {
     const { token } = await nova(usuario.id);
     await nova(usuario.id);
     semearUsuario(falsos, { id: usuario.id, bloqueado: true });
-    expect(await codigoDoErro(validar.executar({ token }))).toBe('IDENTIDADE_USUARIO_BLOQUEADO');
+    expect(await codigoDoErro(validar.executar({ token, tipo: 'APP' }))).toBe(
+      'IDENTIDADE_USUARIO_BLOQUEADO',
+    );
     expect(falsos.sessoes.doUsuario(usuario.id)).toHaveLength(0);
 
     const outro = semearUsuario(falsos, { email: 'outro@x.com' });
     const segunda = await nova(outro.id);
     falsos.usuarios.porId.delete(outro.id);
-    expect(await codigoDoErro(validar.executar({ token: segunda.token }))).toBe(
+    expect(await codigoDoErro(validar.executar({ token: segunda.token, tipo: 'APP' }))).toBe(
       'IDENTIDADE_NAO_AUTENTICADO',
     );
   });

@@ -37,6 +37,9 @@ function identificador(politica: PoliticaLimite, contexto: ContextoRequisicao): 
   if (politica === 'plataforma' && contexto.usuarioId !== undefined) {
     return `usuario:${contexto.usuarioId}`;
   }
+  if (politica === 'extensao' && contexto.sessaoId !== undefined) {
+    return `sessao:${contexto.sessaoId}`;
+  }
   return `ip:${contexto.ip}`;
 }
 
@@ -58,6 +61,7 @@ export class InterceptorLimiteRequisicoes implements NestInterceptor {
       landingImagens: config.get('LIMITE_LANDING_IMAGENS_POR_MINUTO', { infer: true }),
       landingPublica: config.get('LIMITE_LANDING_PUBLICA_POR_MINUTO', { infer: true }),
       plataforma: config.get('LIMITE_PLATAFORMA_POR_MINUTO', { infer: true }),
+      extensao: config.get('LIMITE_EXTENSAO_POR_MINUTO', { infer: true }),
     };
   }
 

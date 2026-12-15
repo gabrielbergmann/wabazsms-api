@@ -59,6 +59,9 @@ export const CAMPOS_SENSIVEIS: readonly string[] = [
   // Spec 009 (API pública e webhooks, RNF06): hash da chave de API e assinatura de saída.
   'hashSegredo',
   'x-wabazsms-assinatura',
+  // Spec 012 (extensão de navegador, RNF02): verificador do PKCE e endereço com o código.
+  'verificador',
+  'enderecoRetorno',
 ];
 
 export const TEXTO_REDIGIDO = '[REDIGIDO]';

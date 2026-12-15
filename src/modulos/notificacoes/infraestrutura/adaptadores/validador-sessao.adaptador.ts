@@ -25,7 +25,10 @@ export class ValidadorSessaoAdaptador implements ValidadorSessaoPorta {
   }): Promise<SituacaoFluxo> {
     let organizacaoAtivaId: string | null;
     try {
-      const { sessao, usuario } = await this.validarSessao.executar({ token: entrada.tokenSessao });
+      const { sessao, usuario } = await this.validarSessao.executar({
+        token: entrada.tokenSessao,
+        tipo: 'APP',
+      });
       if (usuario.id !== entrada.usuarioId) return 'SESSAO';
       organizacaoAtivaId = sessao.organizacaoAtivaId;
     } catch (erro) {

@@ -10,12 +10,14 @@ export interface CriarSessaoEntrada {
   usuarioId: string;
   segundoFatorVerificado: boolean;
   organizacaoAtivaId?: string | null;
+  /** Só na sessão da extensão de navegador (spec 012). */
+  extensaoId?: string;
   ip: string;
   agenteUsuario: string;
 }
 
 export interface SessaoCriada {
-  /** Valor do cookie; só existe na resposta HTTP. */
+  /** Valor do cookie (ou do Bearer da extensão); só existe na resposta HTTP. */
   token: string;
   sessao: Sessao;
 }
@@ -41,6 +43,7 @@ export class CriarSessaoCasoDeUso {
         usuarioId: entrada.usuarioId,
         organizacaoAtivaId: entrada.organizacaoAtivaId ?? null,
         segundoFatorVerificado: entrada.segundoFatorVerificado,
+        ...(entrada.extensaoId === undefined ? {} : { extensaoId: entrada.extensaoId }),
         ip: entrada.ip,
         agenteUsuario: entrada.agenteUsuario.slice(0, 300),
         agora,

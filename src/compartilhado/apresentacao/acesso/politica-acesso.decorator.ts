@@ -9,11 +9,12 @@ export const METADADO_EXIGE_CONTA_VERIFICADA = 'wabazsms:exige-conta-verificada'
  * política (falha fechada). `PERMISSAO` é marcada pelo `@ExigePermissao()` da spec 003, que
  * também exige sessão. `CHAVE_API` é marcada pelo `@AutenticacaoChaveApi()` da spec 009: a
  * rota aceita só a chave de API (nunca o cookie de sessão, RF12), conferida pela guarda própria.
+ * `EXTENSAO` é marcada pelo `@AcessoExtensao()` da spec 012: só o Bearer da sessão da extensão.
  *
  * Os decorators ficam no compartilhado porque toda apresentação usa (a fronteira de camadas
  * não deixa um módulo importar a apresentação de outro).
  */
-export type PoliticaAcesso = 'PUBLICA' | 'SESSAO' | 'PERMISSAO' | 'CHAVE_API';
+export type PoliticaAcesso = 'PUBLICA' | 'SESSAO' | 'PERMISSAO' | 'CHAVE_API' | 'EXTENSAO';
 
 /** Marca a política; uso direto só por decorators de acesso (ex.: `@ExigePermissao`). */
 export const DefinirPoliticaAcesso = (politica: PoliticaAcesso): MethodDecorator & ClassDecorator =>

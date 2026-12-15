@@ -3,6 +3,7 @@ import { CompartilhadoModulo } from './compartilhado/compartilhado.modulo';
 import { AdministracaoModulo } from './modulos/administracao/administracao.modulo';
 import { AuditoriaModulo } from './modulos/auditoria/auditoria.modulo';
 import { CarteiraModulo } from './modulos/carteira/carteira.modulo';
+import { ExtensaoModulo } from './modulos/extensao/extensao.modulo';
 import { IdentidadeModulo } from './modulos/identidade/identidade.modulo';
 import { IntegracoesModulo } from './modulos/integracoes/integracoes.modulo';
 import { LandingsModulo } from './modulos/landings/landings.modulo';
@@ -36,6 +37,7 @@ import { SaudeModulo } from './modulos/saude/saude.modulo';
     MetaModulo,
     LandingsModulo,
     IntegracoesModulo,
+    ExtensaoModulo,
     AdministracaoModulo,
   ],
 })
