@@ -24,8 +24,7 @@ export type FalhaMetaTraduzida =
 
 /** Mensagens simples gravadas na ativação (RF19, RF20, RF24). */
 export const MENSAGENS_ATIVACAO = {
-  META_NUMERO_RECUSADO:
-    'A Meta não aceitou este número na sua WABA. Confira o nome de exibição e tente de novo.',
+  META_NUMERO_RECUSADO: 'A Meta não aceitou este número na sua WABA.',
   META_NUMERO_JA_NO_WHATSAPP:
     'Este número já está em uso no WhatsApp e a Meta não aceita ativá-lo na WABA. Use o número sem a ativação.',
   META_CODIGO_RECUSADO:

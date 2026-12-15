@@ -285,13 +285,21 @@ export class AtivacaoWaba {
     this.props.registradoEm = agora;
   }
 
-  falhar(codigo: CodigoErroAtivacao, codigoMeta: number | null, agora: Date): void {
+  /** `motivoMeta`: explicação da Meta, já sem segredos, somada à mensagem simples (ADR-023). */
+  falhar(
+    codigo: CodigoErroAtivacao,
+    codigoMeta: number | null,
+    agora: Date,
+    motivoMeta: string | null = null,
+  ): void {
     this.exigirEmAndamento();
+    const mensagem = MENSAGENS_ATIVACAO[codigo];
     Object.assign(this.props, {
       status: 'FALHOU',
       etapaEmExecucao: false,
       erroCodigo: codigo,
-      erroMensagem: MENSAGENS_ATIVACAO[codigo],
+      erroMensagem:
+        motivoMeta === null ? mensagem : `${mensagem} Motivo informado pela Meta: ${motivoMeta}`,
       erroMetaCodigo: codigoMeta,
       falhouEm: agora,
       atualizadoEm: agora,

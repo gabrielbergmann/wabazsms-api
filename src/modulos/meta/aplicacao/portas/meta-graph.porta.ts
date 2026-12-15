@@ -47,7 +47,7 @@ export interface NumeroGraph {
 
 /**
  * Graph API da Meta (spec 007, tabela "Operações da MetaGraphPorta"). Toda falha vira
- * `FalhaMeta` (domínio), sem o texto da Meta. O token nunca sai do adaptador em log.
+ * `FalhaMeta` (domínio), com o motivo da Meta sem segredos. O token nunca sai do adaptador em log.
  */
 export interface MetaGraphPorta {
   /** Página do Login do Facebook para Empresas; não chama a Meta. */
@@ -66,7 +66,8 @@ export interface MetaGraphPorta {
   adicionarNumero(
     token: string,
     metaWabaId: string,
-    numeroSemPais: string,
+    /** E.164 sem o `+` (`5511988427301`), como a Meta pede (ADR-023). */
+    numeroCompleto: string,
     nomeExibicao: string,
   ): Promise<{ metaNumeroId: string }>;
   pedirCodigo(token: string, metaNumeroId: string): Promise<void>;

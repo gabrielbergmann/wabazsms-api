@@ -447,7 +447,7 @@ describe('MetaGraphAdaptador (servidor HTTP falso, nunca a Meta)', () => {
 
   it('adiciona o número com cc 55, telefone e nome em JSON', async () => {
     servidor.rota = () => ({ status: 200, corpo: { id: '5009' } });
-    expect(await adaptador.adicionarNumero(TOKEN, '7001', '11988427301', 'Loja Teste')).toEqual({
+    expect(await adaptador.adicionarNumero(TOKEN, '7001', '5511988427301', 'Loja Teste')).toEqual({
       metaNumeroId: '5009',
     });
     const [requisicao] = servidor.recebidas;
@@ -456,7 +456,7 @@ describe('MetaGraphAdaptador (servidor HTTP falso, nunca a Meta)', () => {
     expect(requisicao?.cabecalhos['content-type']).toBe('application/json');
     expect(JSON.parse(requisicao?.corpo ?? '{}')).toEqual({
       cc: '55',
-      phone_number: '11988427301',
+      phone_number: '5511988427301',
       verified_name: 'Loja Teste',
     });
     conferirAutenticacao();
@@ -532,6 +532,39 @@ describe('MetaGraphAdaptador (servidor HTTP falso, nunca a Meta)', () => {
     expect(registro.linhas.every((linha) => linha.nivel === 'warn')).toBe(true);
     expect(registro.texto()).not.toContain('OAuthException');
     expect(registro.texto()).not.toContain('Invalid');
+    semSegredosNoLog();
+  });
+
+  it.each([
+    [
+      'error_user_msg antes dos outros',
+      { message: '(#100) m', error_user_msg: 'Motivo do usuário.', error_data: { details: 'd' } },
+      'Motivo do usuário.',
+    ],
+    [
+      'details antes de message',
+      { message: '(#100) m', error_data: { details: 'Detalhe.' } },
+      'Detalhe.',
+    ],
+    [
+      'message sem o prefixo do código',
+      { message: '(#100) Invalid\n parameter' },
+      'Invalid parameter',
+    ],
+    ['error_data em outro formato', { message: 'Mensagem', error_data: 'texto' }, 'Mensagem'],
+    ['sem texto', { message: ' ' }, null],
+    ['texto longo', { message: 'x'.repeat(400) }, 'x'.repeat(300)],
+    [
+      'segredos ocultos',
+      { message: `token ${TOKEN} outro EAAabc123 pin ${PIN}` },
+      'token [oculto] outro [oculto] pin [oculto]',
+    ],
+  ])('motivo da falha (ADR-023): %s', async (_nome, textos, motivo) => {
+    servidor.rota = () => ({ status: 400, corpo: { error: { code: 100, ...textos } } });
+    await expect(adaptador.registrarNumero(TOKEN, '5009', PIN)).rejects.toMatchObject({
+      codigo: 100,
+      motivo,
+    });
     semSegredosNoLog();
   });
 

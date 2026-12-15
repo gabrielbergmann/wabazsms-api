@@ -7,7 +7,6 @@ import {
   efeitoAtualizacaoConta,
   motivoRecusaNome,
   motivoWabaIndisponivel,
-  numeroSemCodigoPais,
 } from './conta-meta';
 import { FalhaMeta } from './falha-meta';
 import { MetaErros } from './meta.erros';
@@ -33,8 +32,8 @@ function falha(codigo: number | null, statusHttp: number | null = 400): FalhaMet
 }
 
 describe('FalhaMeta', () => {
-  it('guarda só o que serve para decidir, sem o texto da Meta', () => {
-    const erro = new FalhaMeta('register', 133016, 2388001, 400);
+  it('guarda o que serve para decidir e o motivo, que fica fora de message', () => {
+    const erro = new FalhaMeta('register', 133016, 2388001, 400, 'Motivo.');
     expect(erro).toBeInstanceOf(Error);
     expect(erro.name).toBe('FalhaMeta');
     expect(erro.message).toBe('FALHA_META:register:133016');
@@ -42,6 +41,7 @@ describe('FalhaMeta', () => {
     expect(erro.codigo).toBe(133016);
     expect(erro.subcodigo).toBe(2388001);
     expect(erro.statusHttp).toBe(400);
+    expect(erro.motivo).toBe('Motivo.');
   });
 
   it('descreve a falha de rede com código nulo', () => {
@@ -237,14 +237,6 @@ describe('efeitoAtualizacaoConta', () => {
 describe('telefone', () => {
   it('digitosTelefone mantém só os dígitos', () => {
     expect(digitosTelefone('+55 11 98842-7301')).toBe('5511988427301');
-  });
-
-  it.each([
-    ['+5511988427301', '11988427301'],
-    ['+55 (11) 98842-7301', '11988427301'],
-    ['+1 415 555 0100', '14155550100'],
-  ])('numeroSemCodigoPais(%p) = %p', (numero, esperado) => {
-    expect(numeroSemCodigoPais(numero)).toBe(esperado);
   });
 });
 

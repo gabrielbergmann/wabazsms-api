@@ -190,7 +190,8 @@ HTTP falso local.
   código chegar, o sistema DEVE refazer as etapas de adicionar e pedir código com o novo
   número. _(evento)_
 - **RF19** (HU03) — SE a Meta recusar uma etapa antes de o código ser entregue, ENTÃO o
-  sistema DEVE marcar a ativação como `FALHOU` com mensagem simples e manter o pedido no
+  sistema DEVE marcar a ativação como `FALHOU` com mensagem simples e o motivo que a Meta
+  informar (ADR-023), e manter o pedido no
   fluxo normal da spec 006 (o número continua na tela e, sem código, a reserva é liberada
   no fim da janela). _(indesejado)_
 - **RF20** (HU03) — SE a Meta recusar a confirmação ou o registro depois de o código ser
@@ -291,7 +292,7 @@ Módulo `src/modulos/meta`, Clean Architecture (skill `arquitetura`).
 | `assinarWebhooks(token, metaWabaId)` | `POST /{waba}/subscribed_apps` |
 | `cancelarAssinaturaWebhooks(token, metaWabaId)` | `DELETE /{waba}/subscribed_apps` |
 | `listarNumeros(token, metaWabaId)` | `GET /{waba}/phone_numbers?fields=verified_name,display_phone_number,quality_rating,name_status,new_name_status,code_verification_status,status,platform_type,throughput,health_status,whatsapp_business_manager_messaging_limit` |
-| `adicionarNumero(token, metaWabaId, numeroSemPais, nomeExibicao)` | `POST /{waba}/phone_numbers` (`cc: "55"`, `phone_number`, `verified_name`) |
+| `adicionarNumero(token, metaWabaId, numeroCompleto, nomeExibicao)` | `POST /{waba}/phone_numbers` (`cc: "55"`, `phone_number` em E.164 sem o `+`, como `5511988427301`, `verified_name`; ADR-023) |
 | `pedirCodigo(token, metaNumeroId)` | `POST /{numero}/request_code` (`code_method: "SMS"`, `language: "pt_BR"`) |
 | `confirmarCodigo(token, metaNumeroId, digitos)` | `POST /{numero}/verify_code` (`code`) |
 | `registrarNumero(token, metaNumeroId, pin)` | `POST /{numero}/register` (`messaging_product: "whatsapp"`, `pin`) |
@@ -438,7 +439,8 @@ ex. `GREEN`, `APPROVED`; o app traduz para exibição).
 }
 ```
 
-`erro`, quando presente: `{ codigo, mensagem }` (mensagem amigável; nunca o texto cru da Meta).
+`erro`, quando presente: `{ codigo, mensagem }` (mensagem amigável; em recusa da Meta, seguida do motivo
+que ela informou, sem segredos e com até 300 caracteres, ADR-023).
 
 **Contrato com a spec 006 (ponto de extensão):** a 006 recebe `ativacaoWaba: { wabaId
 (UUID de `meta_wabas`), nomeExibicao }` e, na transação de criação, chama
@@ -460,8 +462,8 @@ Erro de validação aborta a criação do pedido sem reservar saldo.
 `META_NUMERO_RECUSADO`, `META_NUMERO_JA_NO_WHATSAPP`, `META_CODIGO_RECUSADO`,
 `META_REGISTRO_RECUSADO`, `META_PERMISSAO_AUSENTE`, `META_LIMITE_REGISTROS`,
 `META_ATIVACAO_PEDIDO_SEM_CODIGO`, `META_ATIVACAO_PRAZO_ESGOTADO`. Exemplos de
-mensagem: "A Meta não aceitou este número na sua WABA. Confira o nome de exibição e
-tente de novo."; "O código foi entregue, mas a Meta não confirmou o número. O valor do
+mensagem: "A Meta não aceitou este número na sua WABA. Motivo informado pela Meta:
+…"; "O código foi entregue, mas a Meta não confirmou o número. O valor do
 pedido não é devolvido porque o código chegou. Veja o motivo e fale com o suporte se
 precisar.".
 
@@ -755,6 +757,22 @@ Empresas com token de acesso do usuário; `APP_URL` (001) forma a `redirect_uri`
 - **Consequências:** se a Meta recusar o número, a ativação falha depois da compra e o pedido segue
   (ADR-005); o app avisa antes. Comportamento com a Meta real não medido.
 
+### ADR-023 — Número completo em `phone_number` e motivo da Meta na falha (atende: RF06, RF16, RF19, RF20)
+- **Contexto:** em 15/12/2026 a Meta real recusou `POST /{waba}/phone_numbers` com HTTP 400 e código
+  `100`, sem subcódigo, com o número enviado sem o `55`. A documentação diverge: a
+  [referência do endpoint](https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-account/phone-number-management-api)
+  pede E.164 sem o `+` e usa esse mesmo erro como exemplo; o
+  [guia de registro](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/registering-phone-numbers)
+  aceita com ou sem o código do país; a referência da Graph API pede sem. A mensagem fixa mandava
+  conferir o nome de exibição, sem a Meta ter dito isso.
+- **Decisão:** enviar o número completo, junto com `cc`. Na falha permanente, acrescentar à mensagem
+  o motivo da Meta (`error_user_msg`, senão `error_data.details`, senão `message`), com token,
+  `appsecret_proof`, segredo do app, PIN e código trocados por `[oculto]`. O texto não vai ao log.
+- **Motivo:** é o formato aceito por duas das três páginas, e o motivo permite corrigir sem comprar
+  outro número às cegas.
+- **Consequências:** o motivo pode vir em inglês. Não confirmado com a Meta real que o formato era a
+  causa.
+
 ## Riscos e trade-offs
 
 - `business_management` sem acesso avançado → clientes não conseguem conectar; Gabriel pede no
@@ -819,7 +837,7 @@ Empresas com token de acesso do usuário; `APP_URL` (001) forma a `redirect_uri`
 - [ ] (RF18) Novo `pedido.numero_obtido` com outro número em `CODIGO_SOLICITADO` refaz as
       etapas 1 e 2 com o número novo.
 - [ ] (RF19) Erro permanente em `adicionarNumero` deixa a ativação `FALHOU` com mensagem
-      simples e o pedido continua `AGUARDANDO_CODIGO`.
+      simples, o motivo da Meta sem segredos, e o pedido continua `AGUARDANDO_CODIGO`.
 - [ ] (RF20) Erro em `register` depois do código deixa a ativação `FALHOU` e nenhum
       lançamento de liberação ou estorno é criado para o pedido.
 - [ ] (RF21) Erro `4` repetido gera no máximo `META_ATIVACAO_TENTATIVAS` chamadas na etapa;

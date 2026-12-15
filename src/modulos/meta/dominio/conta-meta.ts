@@ -130,12 +130,6 @@ export function digitosTelefone(numero: string): string {
   return numero.replace(/\D/g, '');
 }
 
-/** Número sem o `+55` para o `phone_number` da Meta (o `cc` vai à parte). */
-export function numeroSemCodigoPais(numeroE164: string): string {
-  const digitos = digitosTelefone(numeroE164);
-  return digitos.startsWith('55') ? digitos.slice(2) : digitos;
-}
-
 const MOTIVOS_RECUSA_NOME: Readonly<Record<string, string>> = {
   NAME_EMPLOYEE_ISSUE: 'o nome parece ser de um funcionário, não da empresa',
   NAME_INDIVIDUAL_ISSUE: 'o nome parece ser de uma pessoa, não da empresa',

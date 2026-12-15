@@ -165,9 +165,43 @@ const codigoErro = z
   .unknown()
   .optional()
   .transform((valor) => (typeof valor === 'number' && Number.isInteger(valor) ? valor : null));
+/** Texto do erro; vazio ou outro formato vira nulo. */
+const textoErro = z
+  .unknown()
+  .optional()
+  .transform((valor) => (typeof valor === 'string' && valor.trim() !== '' ? valor : null));
 const envelopeErro = z.object({
-  error: z.object({ code: codigoErro, error_subcode: codigoErro }),
+  error: z.object({
+    code: codigoErro,
+    error_subcode: codigoErro,
+    message: textoErro,
+    error_user_msg: textoErro,
+    error_data: z.object({ details: textoErro }).optional().catch(undefined),
+  }),
 });
+const MOTIVO_ERRO_MAXIMO = 300;
+
+/** Explicação da Meta para o cliente (ADR-023): uma linha, curta e sem os segredos enviados. */
+function motivoDoErro(
+  erro: z.infer<typeof envelopeErro>['error'] | undefined,
+  segredos: readonly string[],
+): string | null {
+  const texto = erro?.error_user_msg ?? erro?.error_data?.details ?? erro?.message ?? null;
+  if (texto === null) return null;
+  return segredos
+    .filter((segredo) => segredo !== '')
+    .reduce((limpo, segredo) => limpo.replaceAll(segredo, '[oculto]'), texto)
+    .replace(/\bEAA\w+/g, '[oculto]')
+    .replace(/^\(#\d+\)\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MOTIVO_ERRO_MAXIMO);
+}
+
+/** PIN do `register` e código do `verify_code`. */
+function segredosDoCorpo(corpo: Record<string, unknown> | undefined): string[] {
+  return [corpo?.['pin'], corpo?.['code']].filter((valor) => typeof valor === 'string');
+}
 
 function lerJson(texto: string): unknown {
   try {
@@ -380,7 +414,7 @@ export class MetaGraphAdaptador implements MetaGraphPorta {
   async adicionarNumero(
     token: string,
     metaWabaId: string,
-    numeroSemPais: string,
+    numeroCompleto: string,
     nomeExibicao: string,
   ): Promise<{ metaNumeroId: string }> {
     const lida = await this.requisitar({
@@ -388,7 +422,7 @@ export class MetaGraphAdaptador implements MetaGraphPorta {
       metodo: 'POST',
       caminho: `${encodeURIComponent(metaWabaId)}/phone_numbers`,
       token,
-      corpo: { cc: '55', phone_number: numeroSemPais, verified_name: nomeExibicao },
+      corpo: { cc: '55', phone_number: numeroCompleto, verified_name: nomeExibicao },
       esquema: respostaNumeroCriado,
     });
     return { metaNumeroId: lida.id };
@@ -477,10 +511,13 @@ export class MetaGraphAdaptador implements MetaGraphPorta {
     const { operacao, token } = requisicao;
     const consulta = { ...requisicao.consulta };
     const cabecalhos: Record<string, string> = { accept: 'application/json' };
+    const segredos = segredosDoCorpo(requisicao.corpo);
     if (token !== undefined) {
       const { appSecret } = this.credenciais();
       cabecalhos['authorization'] = `Bearer ${token}`;
-      consulta['appsecret_proof'] = createHmac('sha256', appSecret).update(token).digest('hex');
+      const prova = createHmac('sha256', appSecret).update(token).digest('hex');
+      consulta['appsecret_proof'] = prova;
+      segredos.push(token, appSecret, prova);
     }
     if (requisicao.corpo !== undefined) cabecalhos['content-type'] = 'application/json';
     const inicio = performance.now();
@@ -514,7 +551,9 @@ export class MetaGraphAdaptador implements MetaGraphPorta {
         { operacao, status, duracaoMs, codigoMeta: codigo, subcodigoMeta: subcodigo },
         'erro da meta',
       );
-      throw new FalhaMeta(operacao, codigo, subcodigo, status);
+      // Sem token é a troca de código do login: o motivo não é mostrado a ninguém.
+      const motivo = token === undefined ? null : motivoDoErro(erro, segredos);
+      throw new FalhaMeta(operacao, codigo, subcodigo, status, motivo);
     }
     const lida = requisicao.esquema.safeParse(json);
     if (!lida.success) {

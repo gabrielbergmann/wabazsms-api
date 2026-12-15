@@ -746,12 +746,12 @@ class GraphFalso implements MetaGraphPorta {
   adicionarNumero(
     token: string,
     metaWabaId: string,
-    numeroSemPais: string,
+    numeroCompleto: string,
     nomeExibicao: string,
   ): Promise<{ metaNumeroId: string }> {
     return this.responder(
       'adicionarNumero',
-      [token, metaWabaId, numeroSemPais, nomeExibicao],
+      [token, metaWabaId, numeroCompleto, nomeExibicao],
       () => ({
         metaNumeroId: this.metaNumeroId,
       }),
@@ -1151,7 +1151,7 @@ describe('AvancarAtivacaoWabaCasoDeUso', () => {
 
     expect(await avancar(kit)).toBe('AVANCOU');
     expect(kit.graph.chamadasDe('adicionarNumero')).toEqual([
-      [TOKEN, META_WABA, '11988887777', 'Loja Exemplo'],
+      [TOKEN, META_WABA, '5511988887777', 'Loja Exemplo'],
     ]);
     expect(kit.ativacoes.props()).toMatchObject({
       etapa: 'NUMERO_ADICIONADO',
@@ -1469,6 +1469,22 @@ describe('AvancarAtivacaoWabaCasoDeUso', () => {
     },
   );
 
+  it('recusa com motivo da Meta: a mensagem e o aviso trazem o motivo (ADR-023)', async () => {
+    gravarAtivacao(kit);
+    kit.graph.falhaFixa.adicionarNumero = new FalhaMeta(
+      'teste',
+      100,
+      null,
+      400,
+      'Limite atingido.',
+    );
+    expect(await avancar(kit)).toBe('FALHOU');
+    const mensagem =
+      'A Meta não aceitou este número na sua WABA. Motivo informado pela Meta: Limite atingido.';
+    expect(kit.ativacoes.props().erroMensagem).toBe(mensagem);
+    expect(kit.notificador.falhas).toEqual([expect.objectContaining({ mensagem })]);
+  });
+
   it('código só com letras falha sem chamar a Meta; código apagado aguarda', async () => {
     gravarAtivacao(kit, CODIGO_RECEBIDO);
     kit.pedidos.definir({ codigoRecebido: null });
@@ -1596,7 +1612,7 @@ describe('AvancarAtivacaoWabaCasoDeUso', () => {
     kit.graph.metaNumeroId = 'num-2';
     expect(await avancar(kit)).toBe('AVANCOU');
     expect(kit.graph.chamadasDe('adicionarNumero')).toEqual([
-      [TOKEN, META_WABA, '11977776666', 'Loja Exemplo'],
+      [TOKEN, META_WABA, '5511977776666', 'Loja Exemplo'],
     ]);
     expect(kit.ativacoes.props()).toMatchObject({
       etapa: 'NUMERO_ADICIONADO',

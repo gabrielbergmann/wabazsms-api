@@ -18,7 +18,7 @@ import type {
   AtivacaoWaba,
   EtapaAtivacaoWaba,
 } from '../../dominio/ativacao-waba.entidade';
-import { digitosTelefone, numeroSemCodigoPais } from '../../dominio/conta-meta';
+import { digitosTelefone } from '../../dominio/conta-meta';
 import { FalhaMeta } from '../../dominio/falha-meta';
 import {
   esperaAntesDaTentativa,
@@ -76,7 +76,8 @@ interface ChamadaPendente {
 type Preparo = { fim: ResultadoAvanco } | { chamada: ChamadaPendente };
 
 type ResultadoChamada =
-  { tipo: 'SUCESSO'; metaNumeroId: string | null } | { tipo: 'FALHA'; falha: FalhaMetaTraduzida };
+  | { tipo: 'SUCESSO'; metaNumeroId: string | null }
+  | { tipo: 'FALHA'; falha: FalhaMetaTraduzida; motivo: string | null };
 
 /**
  * Executa a próxima etapa da ativação (RF16 a RF24, ADR-004): bloqueia a linha, decide pelo
@@ -212,7 +213,7 @@ export class AvancarAtivacaoWabaCasoDeUso {
       return { tipo: 'SUCESSO', metaNumeroId: null };
     } catch (erro) {
       if (!(erro instanceof FalhaMeta)) throw erro;
-      return { tipo: 'FALHA', falha: traduzirFalhaMeta(erro, acao.tipo) };
+      return { tipo: 'FALHA', falha: traduzirFalhaMeta(erro, acao.tipo), motivo: erro.motivo };
     }
   }
 
@@ -225,14 +226,14 @@ export class AvancarAtivacaoWabaCasoDeUso {
       const { metaNumeroId } = await this.graph.adicionarNumero(
         chamada.token,
         chamada.metaWabaId,
-        numeroSemCodigoPais(numeroTelefone),
+        digitosTelefone(numeroTelefone),
         chamada.nomeExibicao,
       );
       return { tipo: 'SUCESSO', metaNumeroId };
     } catch (erro) {
       if (!(erro instanceof FalhaMeta)) throw erro;
       const falha = traduzirFalhaMeta(erro, 'ADICIONAR_NUMERO');
-      if (falha.classe !== 'JA_EXISTE') return { tipo: 'FALHA', falha };
+      if (falha.classe !== 'JA_EXISTE') return { tipo: 'FALHA', falha, motivo: erro.motivo };
       const numeros = await this.graph.listarNumeros(chamada.token, chamada.metaWabaId);
       const existente = numeros.find(
         (numero) => digitosTelefone(numero.numeroExibicao) === digitosTelefone(numeroTelefone),
@@ -245,6 +246,7 @@ export class AvancarAtivacaoWabaCasoDeUso {
               codigoErro: 'META_NUMERO_RECUSADO',
               codigoMeta: falha.codigoMeta,
             },
+            motivo: erro.motivo,
           }
         : { tipo: 'SUCESSO', metaNumeroId: existente.metaNumeroId };
     }
@@ -293,7 +295,7 @@ export class AvancarAtivacaoWabaCasoDeUso {
         return 'REPETIRA';
       }
       case 'PERMANENTE':
-        ativacao.falhar(falha.codigoErro, falha.codigoMeta, agora);
+        ativacao.falhar(falha.codigoErro, falha.codigoMeta, agora, resultado.motivo);
         await this.gravar(ativacao, etapaInicial);
         return 'FALHOU';
       case 'JA_EXISTE':

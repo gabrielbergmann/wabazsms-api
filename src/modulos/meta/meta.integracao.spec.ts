@@ -1086,7 +1086,7 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     expect(numeroPedido).toMatch(/^\+55119\d{8}$/);
     expect(graph.corpoDe(`POST /${META_WABA}/phone_numbers`)).toEqual({
       cc: '55',
-      phone_number: numeroPedido.slice(3),
+      phone_number: numeroPedido.slice(1),
       verified_name: 'Atlas Atendimento',
     });
     expect(graph.corpoDe(`POST /${META_NUMERO}/request_code`)).toEqual({
