@@ -2053,6 +2053,9 @@ describe('SincronizarBmCasoDeUso', () => {
 
     expect(kit.graph.chamadas).toEqual([
       { operacao: 'lerBm', args: [TOKEN, META_BM] },
+      { operacao: 'inspecionarToken', args: [TOKEN] },
+      { operacao: 'listarWabasDaBm', args: [TOKEN, META_BM, 'PROPRIA'] },
+      { operacao: 'listarWabasDaBm', args: [TOKEN, META_BM, 'CLIENTE'] },
       { operacao: 'lerWaba', args: [TOKEN, META_WABA] },
       { operacao: 'listarNumeros', args: [TOKEN, META_WABA] },
       { operacao: 'lerWaba', args: [TOKEN, 'meta-waba-2'] },
@@ -2107,6 +2110,87 @@ describe('SincronizarBmCasoDeUso', () => {
     expect(kit.wabas.obter(WABA_ID)).toMatchObject({
       webhooksAssinadosEm: null,
       sincronizadaEm: AGORA,
+    });
+  });
+
+  describe('WABAs novas da BM (RF07a)', () => {
+    const novas = (): WabaMeta[] =>
+      [...kit.wabas.linhas.values()].filter((item) => item.metaWabaId.startsWith('nova-'));
+
+    beforeEach(() => {
+      kit.graph.inspecao = {
+        valido: true,
+        expira: true,
+        permissoes: permissoes([META_BM], [META_WABA, 'meta-waba-2', 'nova-1', 'nova-2']),
+      };
+      kit.graph.wabasDaBm.set(`${META_BM}:PROPRIA`, [wabaGraph(META_WABA), wabaGraph('nova-1')]);
+      kit.graph.wabasDaBm.set(`${META_BM}:CLIENTE`, [wabaGraph('nova-2'), wabaGraph('nova-3')]);
+    });
+
+    it('grava e sincroniza na mesma execução só as permitidas que faltam', async () => {
+      kit.graph.numerosPorWaba.set('nova-1', [numeroGraph('num-novo', '+55 11 97777-0000')]);
+      expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('SINCRONIZADA');
+      expect(novas().map((item) => item.metaWabaId)).toEqual(['nova-1', 'nova-2']);
+      expect(novas()[0]).toMatchObject({
+        bmId: BM_ID,
+        organizacaoId: ORG,
+        situacaoConta: 'NORMAL',
+        sincronizadaEm: AGORA,
+        webhooksAssinadosEm: AGORA,
+      });
+      const numeros = [...kit.numeros.linhas.values()];
+      expect(numeros.find((item) => item.metaNumeroId === 'num-novo')?.wabaId).toBe(novas()[0]?.id);
+      expect(kit.wabas.linhas.size).toBe(4);
+
+      expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('SINCRONIZADA');
+      expect(kit.wabas.linhas.size).toBe(4);
+    });
+
+    it('login com acesso a todas: inclui todas as da BM', async () => {
+      kit.graph.inspecao = { ...kit.graph.inspecao, permissoes: permissoes(null, null) };
+      await kit.sincronizar.executar({ bmId: BM_ID });
+      expect(novas()).toHaveLength(3);
+    });
+
+    it('WABA que já está em outra BM da organização não muda de BM', async () => {
+      kit.wabas.linhas.set('outra', waba({ id: 'outra', metaWabaId: 'nova-1', bmId: 'bm-2' }));
+      await kit.sincronizar.executar({ bmId: BM_ID });
+      expect(kit.wabas.obter('outra').bmId).toBe('bm-2');
+      expect(novas().map((item) => item.metaWabaId)).toEqual(['nova-1', 'nova-2']);
+    });
+
+    it('números da WABA nova recusados: fica de fora e a BM segue conectada', async () => {
+      kit.graph.falhas.listarNumeros = [falha(200)];
+      expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('SINCRONIZADA');
+      expect(novas().map((item) => item.metaWabaId)).toEqual(['nova-2']);
+      expect(kit.bms.obter(BM_ID).status).toBe('CONECTADA');
+    });
+
+    it('uma lista recusada não impede a outra', async () => {
+      kit.graph.recusaWabas.set(`${META_BM}:PROPRIA`, falha(200));
+      expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('SINCRONIZADA');
+      expect(novas().map((item) => item.metaWabaId)).toEqual(['nova-2']);
+    });
+
+    it.each([
+      ['consulta recusada', null],
+      ['token inválido', { valido: false, expira: true, permissoes: permissoes(null, null) }],
+      ['sem a permissão', { valido: true, expira: true, permissoes: new Map() }],
+      ['nenhuma permitida', { valido: true, expira: true, permissoes: permissoes(null, []) }],
+    ])('%s: não lista as WABAs e sincroniza as gravadas', async (_caso, inspecao) => {
+      if (inspecao === null) kit.graph.falhaFixa.inspecionarToken = falha(100);
+      else kit.graph.inspecao = inspecao;
+      expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('SINCRONIZADA');
+      expect(kit.graph.chamadasDe('listarWabasDaBm')).toEqual([]);
+      expect(kit.wabas.obter(WABA_ID).sincronizadaEm).toEqual(AGORA);
+    });
+
+    it('BM conectada de novo durante a leitura: a escolha nova prevalece', async () => {
+      kit.graph.antes.listarNumeros = () => {
+        kit.bms.linhas.set(BM_ID, bm({ tokenCifrado: 'outro' }));
+      };
+      await kit.sincronizar.executar({ bmId: BM_ID });
+      expect(novas()).toEqual([]);
     });
   });
 

@@ -144,6 +144,10 @@ HTTP falso local.
   nome, saúde (com os motivos que a Meta der) e limite das WABAs e, para cada número, número
   exibido, nome verificado, status do nome, status de verificação, status, qualidade, plataforma, vazão, saúde e
   limite; e DEVE assinar os webhooks da WABA que ainda não os tem assinados. _(ubíquo)_
+- **RF07a** (HU02) — QUANDO a sincronização encontrar na BM uma WABA que o token permite e que a
+  organização ainda não tem, o sistema DEVE gravá-la nessa BM e sincronizá-la na mesma execução;
+  SE a Meta recusar a permissão, a lista de WABAs ou a leitura dos números da WABA nova, ENTÃO o
+  sistema DEVE deixá-la de fora e seguir com as demais, sem pedir reautorização da BM. _(evento)_
 - **RF08** (HU02) — QUANDO um Admin ou Operador pedir a sincronização de uma BM, o sistema
   DEVE enfileirá-la e responder 202; SE já houver sincronização dessa BM pendente ou a
   última tiver terminado há menos de `META_SINCRONIZACAO_INTERVALO_MINIMO_MS` (padrão
@@ -241,7 +245,8 @@ HTTP falso local.
   (RNF-05); o log mascara URL com query, `access_token`, `appsecret_proof`, `pin` e
   `codigoRecebido` (RNF-10).
 - **RNF05** — Sincronização faz no máximo 3 chamadas por WABA por execução (BM, WABA,
-  números), mais uma na primeira vez (assinatura dos webhooks), abaixo do limite de 200 chamadas por hora por WABA da Meta.
+  números), mais duas na primeira vez (leitura de teste e assinatura dos webhooks), abaixo do limite de 200 chamadas por hora por WABA da Meta.
+  Por BM, são mais três: permissões do token, WABAs próprias e WABAs de clientes (RF07a).
 - **RNF05a** — A conexão lê até 5 BMs da Meta ao mesmo tempo (3 chamadas por BM).
 - **RNF06** — Limite de requisições: política nova `meta` do limitador da 001
   (`@LimitarRequisicoes('meta')`, variável `LIMITE_META_POR_MINUTO`, padrão 10 por minuto
@@ -340,8 +345,9 @@ qualquer etapa nao final --(erro permanente | prazo | pedido sem codigo)--> FALH
 
 Fila `meta-sincronizacao`. `AgendarSincronizacoes` (Job Scheduler, `every`
 `META_SINCRONIZACAO_INTERVALO_MS`) enfileira `sincronizar-bm` por BM `CONECTADA` com
-`jobId` `sincronizar-bm-<bmId>`. `SincronizarBm` chama `lerBm`, e para cada WABA `lerWaba`
-e `listarNumeros`, gravando tudo numa transação por WABA. Erro de token → RF11. Outro
+`jobId` `sincronizar-bm-<bmId>`. `SincronizarBm` chama `lerBm`, inclui as WABAs novas
+(`inspecionarToken` e `listarWabasDaBm`, RF07a) e, para cada WABA, chama `lerWaba` e
+`listarNumeros`, gravando tudo numa transação por WABA. Erro de token → RF11. Outro
 erro → grava `erroSincronizacao` (mensagem simples) e lança para a retentativa (3
 tentativas, exponencial a partir de 30 s).
 
@@ -734,7 +740,7 @@ Empresas com token de acesso do usuário; `APP_URL` (001) forma a `redirect_uri`
 - **Motivo:** o servidor não confia em id vindo do navegador; manter uma WABA desmarcada faria
   a sincronização falhar e derrubar a BM inteira. Descartado: transação única (passa do limite
   de 5 s do Prisma com muitas BMs).
-- **Consequências:** WABA nova criada depois na Meta só entra num novo login; a assinatura de
+- **Consequências:** WABA nova criada depois na Meta entra na sincronização (ADR-024); a assinatura de
   webhooks da WABA apagada não é cancelada (os avisos dela são ignorados).
 
 ### ADR-021 — Webhooks assinados na sincronização (atende: RF03a, RF07)
@@ -772,6 +778,21 @@ Empresas com token de acesso do usuário; `APP_URL` (001) forma a `redirect_uri`
   outro número às cegas.
 - **Consequências:** o motivo pode vir em inglês. Não confirmado com a Meta real que o formato era a
   causa.
+
+### ADR-024 — WABA nova da BM entra na sincronização (atende: RF07a)
+- **Contexto:** o cliente conecta a BM, e não uma WABA. A WABA criada depois na Meta só entrava num
+  novo login. A referência de
+  [`owned_whatsapp_business_accounts`](https://developers.facebook.com/docs/marketing-api/reference/business/owned_whatsapp_business_accounts/)
+  só permite leitura: não há criação de WABA por API documentada.
+- **Decisão:** a sincronização lê as permissões do token e as WABAs da BM e grava as que faltam, só
+  depois de conseguir ler os números delas e se o token da BM ainda for o mesmo. WABA que já está em
+  outra BM da organização não muda de BM.
+- **Motivo:** uma WABA que o token não lê faria a BM inteira exigir reautorização. Descartados: abrir
+  o Embedded Signup para criar a WABA (termina sempre com um número verificado) e guardar as WABAs
+  sem permissão (a Meta pode nem listá-las).
+- **Consequências:** três chamadas a mais por BM em cada sincronização. Se o login deu acesso só a
+  contas escolhidas, a nova não entra até o Admin conectar de novo e marcá-la. Não confirmado com a
+  Meta real. WABA removida da BM na Meta continua sem tratamento.
 
 ## Riscos e trade-offs
 
@@ -818,6 +839,8 @@ Empresas com token de acesso do usuário; `APP_URL` (001) forma a `redirect_uri`
 - [ ] (RF07, RF09) `SincronizarBm` grava os campos do número a partir da resposta do
       servidor falso, apaga o número local ausente na resposta e assina os webhooks só da
       WABA que ainda não os tem; recusa na assinatura não derruba a BM.
+- [ ] (RF07a) WABA nova e permitida pelo token entra na BM e sai sincronizada; a não permitida, a
+      que está em outra BM e a que a Meta não deixa ler ficam como estão, e a BM segue `CONECTADA`.
 - [ ] (RF08) Dois pedidos de sincronização seguidos geram um único job.
 - [ ] (RF10) Operador lista BMs; Financeiro recebe 403; BM de outra organização responde 404.
 - [ ] (RF11, RF12) Erro `190` numa chamada marca a BM como `EXIGE_REAUTORIZACAO`, cria

@@ -853,9 +853,12 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     graph.servidor.recebidas.length = 0;
     expect(await processarSincronizacao(bm.id)).toBe('SINCRONIZADA');
 
-    // RNF05: uma chamada por recurso, mais a assinatura dos webhooks na primeira vez.
+    // RNF05: uma chamada por recurso, as três da busca por WABAs novas e a assinatura dos webhooks.
     expect(graph.servidor.recebidas.map(chaveGraph).sort()).toEqual(
       [
+        'GET /debug_token',
+        `GET /${META_BM}/client_whatsapp_business_accounts`,
+        `GET /${META_BM}/owned_whatsapp_business_accounts`,
         `GET /${META_BM}`,
         `GET /${META_WABA}`,
         `GET /${META_WABA}/phone_numbers`,
@@ -893,6 +896,23 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     const sincronizada = await wabaDe(organizacao.organizacaoId, META_WABA);
     expect(sincronizada.sincronizadaEm).not.toBeNull();
     expect(sincronizada.webhooksAssinadosEm).not.toBeNull();
+  });
+
+  it('RF07a: WABA criada depois da conexão entra na sincronização', async () => {
+    const organizacao = await semearOrganizacao('Loja Exemplo');
+    responderConexao(META_WABA);
+    const { bm } = await conectarDireto(organizacao, 'codigo-1', META_BM, META_WABA);
+    const nova = '9900990099';
+    marcarNaMeta({ [META_BM]: [META_WABA, nova] });
+    responderSincronizacao(META_BM, META_WABA, []);
+    graph.responder(`GET /${nova}`, { corpo: contaGraph(nova, 'AVAILABLE') });
+    graph.responder(`GET /${nova}/phone_numbers`, { corpo: { data: [] } });
+    graph.responder(`POST /${nova}/subscribed_apps`, { corpo: { success: true } });
+
+    expect(await processarSincronizacao(bm.id)).toBe('SINCRONIZADA');
+    const gravada = await wabaDe(organizacao.organizacaoId, nova);
+    expect(gravada).toMatchObject({ bmId: bm.id, situacaoConta: 'NORMAL' });
+    expect(gravada.sincronizadaEm).not.toBeNull();
   });
 
   it('RF03c, RF05: várias BMs num login; a escolha nova substitui a anterior', async () => {

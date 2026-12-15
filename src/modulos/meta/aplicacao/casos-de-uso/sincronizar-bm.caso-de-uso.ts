@@ -10,7 +10,7 @@ import type { BmMeta } from '../../dominio/conta-meta';
 import { FalhaMeta } from '../../dominio/falha-meta';
 import { traduzirFalhaMeta } from '../../dominio/tradutor-erro-meta';
 import { BM_META_REPOSITORIO, type BmMetaRepositorio } from '../portas/bm-meta.repositorio';
-import { META_GRAPH, type MetaGraphPorta } from '../portas/meta-graph.porta';
+import { META_GRAPH, type MetaGraphPorta, type WabaGraph } from '../portas/meta-graph.porta';
 import {
   NUMERO_WABA_REPOSITORIO,
   type NumeroWabaRepositorio,
@@ -19,6 +19,7 @@ import { WABA_META_REPOSITORIO, type WabaMetaRepositorio } from '../portas/waba-
 import { lerMetaSePermitido } from './chamada-meta';
 import { MarcarBmExigeReautorizacaoCasoDeUso } from './marcar-bm-exige-reautorizacao.caso-de-uso';
 import { contextoToken } from './visoes-meta';
+import { montarWaba, PERMISSAO_WABAS } from './waba-lida';
 
 export type ResultadoSincronizacao = 'SINCRONIZADA' | 'IGNORADA' | 'REAUTORIZACAO';
 
@@ -30,7 +31,8 @@ const ERRO_RECUSA = 'A Meta recusou a consulta desta BM. Tente sincronizar de no
  * WABA (até 3 chamadas por WABA, RNF05). Erro de token marca a BM (RF11); outro erro grava a
  * mensagem simples e é relançado para a retentativa da fila. A recusa da leitura da BM não
  * impede ler as WABAs e os números: o nome gravado fica e o limite, que é o mesmo da BM, vem
- * da WABA. Assina os webhooks da WABA que ainda não os tem (ADR-021).
+ * da WABA. Inclui antes as WABAs novas da BM (RF07a, ADR-024) e assina os webhooks da WABA que
+ * ainda não os tem (ADR-021).
  */
 @Injectable()
 export class SincronizarBmCasoDeUso {
@@ -73,6 +75,7 @@ export class SincronizarBmCasoDeUso {
   private async sincronizar(bm: BmMeta): Promise<void> {
     const token = this.cifrador.decifrar(bm.tokenCifrado, contextoToken(bm.id));
     const bmGraph = await lerMetaSePermitido(() => this.graph.lerBm(token, bm.metaBmId));
+    await this.incluirWabasNovas(bm, token);
     let limiteDasWabas: string | null = null;
     for (const waba of await this.wabas.listarDaBm(bm.id)) {
       const wabaGraph = await this.graph.lerWaba(token, waba.metaWabaId);
@@ -107,6 +110,40 @@ export class SincronizarBmCasoDeUso {
       sincronizacaoSolicitadaEm: null,
       erroSincronizacao: null,
       atualizadoEm: agora,
+    });
+  }
+
+  /** WABAs da BM que o token permite e a organização ainda não tem; a recusa não para o resto. */
+  private async incluirWabasNovas(bm: BmMeta, token: string): Promise<void> {
+    const inspecao = await lerMetaSePermitido(() => this.graph.inspecionarToken(token));
+    // `null` são todas as WABAs; sem a permissão, ou com token inválido, nenhuma.
+    const permitidas = inspecao?.valido === true ? inspecao.permissoes.get(PERMISSAO_WABAS) : [];
+    if (permitidas === undefined || permitidas?.length === 0) return;
+    for (const origem of ['PROPRIA', 'CLIENTE'] as const) {
+      const lidas = await lerMetaSePermitido(() =>
+        this.graph.listarWabasDaBm(token, bm.metaBmId, origem),
+      );
+      for (const lida of lidas ?? []) {
+        if (permitidas === null || permitidas.includes(lida.id)) {
+          await this.incluirSeNova(bm, token, lida);
+        }
+      }
+    }
+  }
+
+  private async incluirSeNova(bm: BmMeta, token: string, lida: WabaGraph): Promise<void> {
+    const jaExiste = (await this.wabas.buscarPorMetaId(bm.organizacaoId, lida.id)) !== null;
+    if (jaExiste) return;
+    // Uma WABA que o token não lê faria a BM inteira exigir reautorização (RF11).
+    const numeros = await lerMetaSePermitido(() => this.graph.listarNumeros(token, lida.id));
+    if (numeros === null) return;
+    await this.transacao.emTransacao(async () => {
+      // BM desconectada ou conectada de novo durante a leitura: vale a escolha nova.
+      const atual = await this.bms.buscarPorId(bm.id);
+      if (atual?.tokenCifrado !== bm.tokenCifrado) return;
+      await this.wabas.salvar(
+        montarWaba(bm, lida, null, () => this.geradorId.gerar(), this.relogio.agora()),
+      );
     });
   }
 

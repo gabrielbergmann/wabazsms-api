@@ -30,6 +30,7 @@ import {
 import { WABA_META_REPOSITORIO, type WabaMetaRepositorio } from '../portas/waba-meta.repositorio';
 import { chamarMetaNaRequisicao, lerMetaSePermitido } from './chamada-meta';
 import { type BmVisao, bmVisao, contextoToken, type WabaVisao, wabaVisao } from './visoes-meta';
+import { montarWaba, PERMISSAO_WABAS } from './waba-lida';
 
 /** Teto de BMs num login: 3 leituras por BM dentro da requisição. */
 export const MAXIMO_BMS_POR_CONEXAO = 100;
@@ -37,7 +38,6 @@ export const MAXIMO_BMS_POR_CONEXAO = 100;
 const LEITURAS_SIMULTANEAS = 5;
 
 const PERMISSAO_BMS = 'business_management';
-const PERMISSAO_WABAS = 'whatsapp_business_management';
 
 export interface EntradaConectarBms {
   organizacaoId: string;
@@ -258,26 +258,7 @@ export class ConectarBmsCasoDeUso {
 
   private async gravarWaba(bm: BmMeta, lida: WabaGraph, agora: Date): Promise<void> {
     const existente = await this.wabas.buscarPorMetaId(bm.organizacaoId, lida.id);
-    await this.wabas.salvar({
-      ...(existente ?? {
-        id: this.geradorId.gerar(),
-        organizacaoId: bm.organizacaoId,
-        metaWabaId: lida.id,
-        situacaoConta: 'NORMAL',
-        ultimoAlertaTipo: null,
-        ultimoAlertaEm: null,
-        sincronizadaEm: null,
-        criadoEm: agora,
-      }),
-      bmId: bm.id,
-      nome: lida.nome,
-      saude: lida.saude,
-      motivosSaude: lida.motivosSaude,
-      limiteMensagens: lida.limiteMensagens,
-      // A sincronização assina os webhooks de novo (ADR-021).
-      webhooksAssinadosEm: null,
-      atualizadoEm: agora,
-    });
+    await this.wabas.salvar(montarWaba(bm, lida, existente, () => this.geradorId.gerar(), agora));
   }
 }
 
