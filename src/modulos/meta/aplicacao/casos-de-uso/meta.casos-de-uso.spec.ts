@@ -22,7 +22,15 @@ import type { AgendadorMetaPorta } from '../portas/agendador-meta.porta';
 import type { AtivacaoWabaRepositorio, FiltroAtivacoes } from '../portas/ativacao-waba.repositorio';
 import type { BmMetaRepositorio } from '../portas/bm-meta.repositorio';
 import type { GeradorPinPorta } from '../portas/gerador-pin.porta';
-import type { BmGraph, MetaGraphPorta, NumeroGraph, WabaGraph } from '../portas/meta-graph.porta';
+import type {
+  BmDaConta,
+  BmGraph,
+  MetaGraphPorta,
+  NumeroGraph,
+  OrigemWaba,
+  TokenInspecionado,
+  WabaGraph,
+} from '../portas/meta-graph.porta';
 import type { AvisoAtivacao, NotificadorMetaPorta } from '../portas/notificador-meta.porta';
 import type {
   DadosNumeroWaba,
@@ -30,6 +38,10 @@ import type {
   NumeroWabaRepositorio,
 } from '../portas/numero-waba.repositorio';
 import type { PedidoConsultado, PedidosConsultaPorta } from '../portas/pedidos-consulta.porta';
+import type {
+  TentativaConexaoMeta,
+  TentativaConexaoMetaPorta,
+} from '../portas/tentativa-conexao-meta.porta';
 import type { WabaMetaRepositorio } from '../portas/waba-meta.repositorio';
 import type {
   AssinaturaWebhookMetaPorta,
@@ -40,8 +52,16 @@ import {
   AvancarAtivacaoWabaCasoDeUso,
   EXECUCAO_ABANDONADA_MS,
 } from './avancar-ativacao-waba.caso-de-uso';
-import { ConectarBmCasoDeUso, type EntradaConectarBm } from './conectar-bm.caso-de-uso';
+import {
+  ConectarBmsCasoDeUso,
+  type EntradaConectarBms,
+  MAXIMO_BMS_POR_CONEXAO,
+} from './conectar-bms.caso-de-uso';
 import { AVISO_DESCONEXAO, DesconectarBmCasoDeUso } from './desconectar-bm.caso-de-uso';
+import {
+  IniciarConexaoMetaCasoDeUso,
+  VALIDADE_CONEXAO_META_SEGUNDOS,
+} from './iniciar-conexao-meta.caso-de-uso';
 import { ListarAtivacoesWabaCasoDeUso } from './listar-ativacoes-waba.caso-de-uso';
 import { ListarBmsCasoDeUso } from './listar-bms.caso-de-uso';
 import { ListarNumerosWabaCasoDeUso } from './listar-numeros-waba.caso-de-uso';
@@ -115,10 +135,6 @@ function falha(codigo: number | null, statusHttp: number | null = 400): FalhaMet
 function opcoesMeta(mudancas: Partial<OpcoesMeta> = {}): OpcoesMeta {
   return {
     habilitado: true,
-    appId: 'app-1',
-    configId: 'config-1',
-    graphVersao: 'v23.0',
-    embeddedSignupVersao: 'v4',
     tokenVerificacaoWebhook: 'verifica-1',
     sincronizacaoIntervaloMinimoMs: MINUTO,
     ativacaoTentativas: 5,
@@ -159,6 +175,7 @@ function waba(mudancas: Partial<WabaMeta> = {}): WabaMeta {
     metaWabaId: META_WABA,
     nome: 'WABA Loja',
     saude: 'AVAILABLE',
+    motivosSaude: [],
     situacaoConta: 'NORMAL',
     limiteMensagens: null,
     ultimoAlertaTipo: null,
@@ -280,6 +297,8 @@ class LoggerFalso {
 
 class WabasMemoria implements WabaMetaRepositorio {
   readonly linhas = new Map<string, WabaMeta>();
+  /** WABAs com ativação em andamento, que a conexão não apaga. */
+  readonly emAtivacao = new Set<string>();
 
   private achar(condicao: (waba: WabaMeta) => boolean): WabaMeta | null {
     const achada = [...this.linhas.values()].find(condicao);
@@ -325,6 +344,15 @@ class WabasMemoria implements WabaMetaRepositorio {
 
   atualizar(id: string, campos: Partial<Omit<WabaMeta, 'id' | 'organizacaoId'>>): Promise<void> {
     this.linhas.set(id, { ...this.obter(id), ...campos });
+    return Promise.resolve();
+  }
+
+  apagarDaBmExceto(bmId: string, metaWabaIds: readonly string[]): Promise<void> {
+    for (const item of this.filtrar((waba) => waba.bmId === bmId)) {
+      if (!metaWabaIds.includes(item.metaWabaId) && !this.emAtivacao.has(item.id)) {
+        this.linhas.delete(item.id);
+      }
+    }
     return Promise.resolve();
   }
 
@@ -593,6 +621,25 @@ class AtivacoesMemoria implements AtivacaoWabaRepositorio {
 
 type OperacaoGraph = keyof MetaGraphPorta;
 
+/** Permissões do login; `null` é "todas", como a Meta informa sem `target_ids`. */
+function permissoes(bms: string[] | null, wabas: string[] | null): TokenInspecionado['permissoes'] {
+  return new Map([
+    ['business_management', bms],
+    ['whatsapp_business_management', wabas],
+  ]);
+}
+
+function wabaGraph(id: string, mudancas: Partial<WabaGraph> = {}): WabaGraph {
+  return {
+    id,
+    nome: `WABA ${id}`,
+    saude: 'AVAILABLE',
+    motivosSaude: [],
+    limiteMensagens: null,
+    ...mudancas,
+  };
+}
+
 /** Graph API programável: erros em fila (consumidos um por chamada) ou fixos, e ganchos. */
 class GraphFalso implements MetaGraphPorta {
   token = 'token-novo';
@@ -601,6 +648,7 @@ class GraphFalso implements MetaGraphPorta {
     id: META_WABA,
     nome: 'WABA Graph',
     saude: 'AVAILABLE',
+    motivosSaude: [],
     limiteMensagens: null,
   };
   numerosPorWaba = new Map<string, NumeroGraph[]>();
@@ -626,6 +674,45 @@ class GraphFalso implements MetaGraphPorta {
     const fixa = this.falhaFixa[operacao];
     if (fixa !== undefined) return Promise.reject(fixa);
     return Promise.resolve(valor());
+  }
+
+  inspecao: TokenInspecionado = {
+    valido: true,
+    expira: true,
+    permissoes: permissoes(['meta-bm-2'], ['meta-waba-2']),
+  };
+  bmsDaConta: BmDaConta[] = [];
+  /** Chave `<metaBmId>:<origem>`. */
+  readonly wabasDaBm = new Map<string, WabaGraph[]>();
+  /** Recusa só a leitura desta chave. */
+  readonly recusaWabas = new Map<string, Error>();
+
+  urlLogin(estado: string): string {
+    this.chamadas.push({ operacao: 'urlLogin', args: [estado] });
+    return `https://www.facebook.com/dialog/oauth?state=${estado}`;
+  }
+
+  inspecionarToken(token: string): Promise<TokenInspecionado> {
+    return this.responder('inspecionarToken', [token], () => this.inspecao);
+  }
+
+  alongarToken(token: string): Promise<string> {
+    return this.responder('alongarToken', [token], () => `${token}-longo`);
+  }
+
+  listarBms(token: string): Promise<BmDaConta[]> {
+    return this.responder('listarBms', [token], () => this.bmsDaConta);
+  }
+
+  listarWabasDaBm(token: string, metaBmId: string, origem: OrigemWaba): Promise<WabaGraph[]> {
+    const chave = `${metaBmId}:${origem}`;
+    const recusa = this.recusaWabas.get(chave);
+    if (recusa !== undefined) return Promise.reject(recusa);
+    return this.responder(
+      'listarWabasDaBm',
+      [token, metaBmId, origem],
+      () => this.wabasDaBm.get(chave) ?? [],
+    );
   }
 
   trocarCodigoPorToken(codigo: string): Promise<string> {
@@ -681,6 +768,24 @@ class GraphFalso implements MetaGraphPorta {
 
   registrarNumero(token: string, metaNumeroId: string, pin: string): Promise<void> {
     return this.responder('registrarNumero', [token, metaNumeroId, pin], () => undefined);
+  }
+}
+
+class TentativasFalsas implements TentativaConexaoMetaPorta {
+  readonly abertas = new Map<string, TentativaConexaoMeta>();
+  readonly validades: number[] = [];
+
+  criar(tentativa: TentativaConexaoMeta, validadeSegundos: number): Promise<string> {
+    const estado = `estado-${String(this.abertas.size + 1)}`;
+    this.abertas.set(estado, tentativa);
+    this.validades.push(validadeSegundos);
+    return Promise.resolve(estado);
+  }
+
+  consumir(estado: string): Promise<TentativaConexaoMeta | null> {
+    const tentativa = this.abertas.get(estado) ?? null;
+    this.abertas.delete(estado);
+    return Promise.resolve(tentativa);
   }
 }
 
@@ -824,6 +929,7 @@ function montar(mudancas: Partial<OpcoesMeta> = {}) {
   const bms = new BmsMemoria(wabas, numeros, transacao);
   const ativacoes = new AtivacoesMemoria(wabas, numeros);
   const graph = new GraphFalso();
+  const tentativas = new TentativasFalsas();
   const agendador = new AgendadorFalso();
   const notificador = new NotificadorFalso();
   const pedidos = new PedidosFalsos();
@@ -863,6 +969,7 @@ function montar(mudancas: Partial<OpcoesMeta> = {}) {
     bms,
     ativacoes,
     graph,
+    tentativas,
     agendador,
     notificador,
     pedidos,
@@ -887,8 +994,10 @@ function montar(mudancas: Partial<OpcoesMeta> = {}) {
       relogio,
       marcar,
     ),
-    conectar: new ConectarBmCasoDeUso(
+    iniciar: new IniciarConexaoMetaCasoDeUso(opcoes, graph, tentativas),
+    conectar: new ConectarBmsCasoDeUso(
       opcoes,
+      tentativas,
       graph,
       bms,
       wabas,
@@ -1575,72 +1684,100 @@ describe('AvancarAtivacaoWabaCasoDeUso', () => {
 // Conexão, sincronização, desconexão e reautorização
 // ---------------------------------------------------------------------------------------------
 
-function entradaConexao(mudancas: Partial<EntradaConectarBm> = {}): EntradaConectarBm {
+function entradaConexao(mudancas: Partial<EntradaConectarBms> = {}): EntradaConectarBms {
   return {
     organizacaoId: ORG,
     usuarioId: USUARIO,
     codigo: 'code-1',
-    metaBmId: 'meta-bm-2',
-    metaWabaId: 'meta-waba-2',
-    metaNumeroTelefoneId: 'meta-num-9',
+    estado: 'estado-1',
     ip: '10.0.0.1',
     rastreio: 'req-1',
     ...mudancas,
   };
 }
 
-describe('ConectarBmCasoDeUso', () => {
-  it('BM nova: troca o código, lê a WABA, assina webhooks, cifra o token e audita', async () => {
-    kit.graph.waba = {
-      id: 'meta-waba-2',
-      nome: 'WABA Nova',
-      saude: 'AVAILABLE',
-      limiteMensagens: 'TIER_1K',
-    };
+/** Nada gravado além da BM e da WABA que o kit já traz. */
+function esperarNadaGravado(): void {
+  expect([...kit.bms.linhas.values()]).toEqual([bm()]);
+  expect([...kit.wabas.linhas.values()]).toEqual([waba()]);
+  expect(kit.auditoria.entradas).toEqual([]);
+  expect(kit.agendador.sincronizacoes).toEqual([]);
+}
+
+describe('IniciarConexaoMetaCasoDeUso', () => {
+  it('guarda quem começou, por 10 minutos, e devolve a URL com o state', async () => {
+    expect(await kit.iniciar.executar({ organizacaoId: ORG, usuarioId: USUARIO })).toEqual({
+      url: 'https://www.facebook.com/dialog/oauth?state=estado-1',
+    });
+    expect(kit.tentativas.abertas.get('estado-1')).toEqual({
+      organizacaoId: ORG,
+      usuarioId: USUARIO,
+    });
+    expect(kit.tentativas.validades).toEqual([VALIDADE_CONEXAO_META_SEGUNDOS]);
+    expect(VALIDADE_CONEXAO_META_SEGUNDOS).toBe(600);
+  });
+
+  it('integração desativada: META_INTEGRACAO_DESATIVADA sem guardar nada', async () => {
+    kit = montar({ habilitado: false });
+    await expect(
+      kit.iniciar.executar({ organizacaoId: ORG, usuarioId: USUARIO }),
+    ).rejects.toMatchObject({ codigo: 'META_INTEGRACAO_DESATIVADA' });
+    expect(kit.tentativas.abertas.size).toBe(0);
+  });
+});
+
+describe('ConectarBmsCasoDeUso', () => {
+  beforeEach(() => {
+    kit.tentativas.abertas.set('estado-1', { organizacaoId: ORG, usuarioId: USUARIO });
+    kit.graph.wabasDaBm.set('meta-bm-2:PROPRIA', [
+      wabaGraph('meta-waba-2', { nome: 'WABA Nova', limiteMensagens: 'TIER_1K' }),
+    ]);
+  });
+
+  it('BM nova: troca, confere e alonga o token, lê as contas, cifra e audita', async () => {
     const resultado = await kit.conectar.executar(entradaConexao());
     const bmId = idGerado(1);
     const wabaId = idGerado(2);
+    const token = 'token-novo-longo';
 
     expect(kit.graph.chamadas).toEqual([
       { operacao: 'trocarCodigoPorToken', args: ['code-1'] },
-      { operacao: 'lerWaba', args: ['token-novo', 'meta-waba-2'] },
-      { operacao: 'assinarWebhooks', args: ['token-novo', 'meta-waba-2'] },
+      { operacao: 'inspecionarToken', args: ['token-novo'] },
+      { operacao: 'alongarToken', args: ['token-novo'] },
+      { operacao: 'lerBm', args: [token, 'meta-bm-2'] },
+      { operacao: 'listarWabasDaBm', args: [token, 'meta-bm-2', 'PROPRIA'] },
+      { operacao: 'listarWabasDaBm', args: [token, 'meta-bm-2', 'CLIENTE'] },
     ]);
-    expect(resultado.reautorizada).toBe(false);
-    expect(resultado.bm).toEqual({
-      id: bmId,
-      metaBmId: 'meta-bm-2',
-      nome: null,
-      status: 'CONECTADA',
-      limiteMensagens: null,
-      maxNumeros: null,
-      motivoReautorizacao: null,
-      conectadaEm: AGORA,
-      ultimaSincronizacaoEm: null,
-      erroSincronizacao: null,
-    });
-    expect(resultado.waba).toMatchObject({
-      id: wabaId,
-      bmId,
-      metaWabaId: 'meta-waba-2',
-      nome: 'WABA Nova',
-      saude: 'AVAILABLE',
-      limiteMensagens: 'TIER_1K',
-      situacaoConta: 'NORMAL',
-      disponivelParaAtivacao: true,
-      motivoIndisponivel: null,
+    expect(resultado.contasIgnoradas).toBe(0);
+    expect(resultado.conexoes).toHaveLength(1);
+    expect(resultado.conexoes[0]).toMatchObject({
+      reautorizada: false,
+      contasLidas: true,
+      bm: { id: bmId, metaBmId: 'meta-bm-2', nome: 'BM Graph', status: 'CONECTADA' },
+      wabas: [
+        {
+          id: wabaId,
+          bmId,
+          metaWabaId: 'meta-waba-2',
+          nome: 'WABA Nova',
+          limiteMensagens: 'TIER_1K',
+          situacaoConta: 'NORMAL',
+          disponivelParaAtivacao: true,
+        },
+      ],
     });
     const gravada = kit.bms.obter(bmId);
     expect(gravada).toMatchObject({
       organizacaoId: ORG,
       conectadaPorUsuarioId: USUARIO,
+      conectadaEm: AGORA,
       sincronizacaoSolicitadaEm: AGORA,
       reautorizadaEm: null,
     });
-    expect(gravada.tokenCifrado).not.toBe('token-novo');
-    expect(kit.cifrador.decifrar(gravada.tokenCifrado, `meta-token:${bmId}`)).toBe('token-novo');
+    expect(gravada.tokenCifrado).not.toBe(token);
+    expect(kit.cifrador.decifrar(gravada.tokenCifrado, `meta-token:${bmId}`)).toBe(token);
     expect(() => kit.cifrador.decifrar(gravada.tokenCifrado, 'meta-token:outra')).toThrow();
-    expect(kit.wabas.obter(wabaId)).toMatchObject({ webhooksAssinadosEm: AGORA, criadoEm: AGORA });
+    expect(kit.wabas.obter(wabaId)).toMatchObject({ webhooksAssinadosEm: null, criadoEm: AGORA });
     expect(kit.auditoria.entradas).toEqual([
       {
         acao: 'meta.bm_conectada',
@@ -1651,13 +1788,66 @@ describe('ConectarBmCasoDeUso', () => {
         recursoId: bmId,
         ip: '10.0.0.1',
         rastreio: 'req-1',
-        dados: { metaBmId: 'meta-bm-2', metaWabaId: 'meta-waba-2', numeroNoCadastro: true },
+        dados: { metaBmId: 'meta-bm-2', metaWabaIds: ['meta-waba-2'] },
       },
     ]);
     expect(kit.agendador.sincronizacoes).toEqual([bmId]);
   });
 
-  it('BM já conectada: substitui o token, volta a CONECTADA e grava meta.bm_reautorizada', async () => {
+  it('várias BMs: cada uma com o seu token cifrado; BM sem conta também é gravada', async () => {
+    kit.graph.inspecao = {
+      valido: true,
+      expira: false,
+      permissoes: permissoes(['meta-bm-2', 'meta-bm-3'], ['meta-waba-2', 'meta-waba-fora']),
+    };
+    const resultado = await kit.conectar.executar(entradaConexao());
+
+    // Token que não vence não é trocado.
+    expect(kit.graph.chamadasDe('alongarToken')).toEqual([]);
+    expect(resultado.conexoes.map((item) => [item.bm.metaBmId, item.wabas.length])).toEqual([
+      ['meta-bm-2', 1],
+      ['meta-bm-3', 0],
+    ]);
+    // `meta-waba-fora` foi marcada, mas a BM dela não.
+    expect(resultado.contasIgnoradas).toBe(1);
+    expect(kit.agendador.sincronizacoes).toHaveLength(2);
+    for (const { bm: conectada } of resultado.conexoes) {
+      const { tokenCifrado } = kit.bms.obter(conectada.id);
+      expect(kit.cifrador.decifrar(tokenCifrado, `meta-token:${conectada.id}`)).toBe('token-novo');
+    }
+  });
+
+  it('"todas" na Meta: BMs do usuário, com o nome já lido, e nenhuma conta filtrada', async () => {
+    kit.graph.inspecao = { valido: true, expira: true, permissoes: permissoes(null, null) };
+    kit.graph.bmsDaConta = [{ id: 'meta-bm-2', nome: 'Da lista' }];
+    const resultado = await kit.conectar.executar(entradaConexao());
+    expect(kit.graph.chamadasDe('listarBms')).toEqual([['token-novo-longo']]);
+    expect(kit.graph.chamadasDe('lerBm')).toEqual([]);
+    expect(resultado.conexoes[0]?.bm.nome).toBe('Da lista');
+    expect(resultado.conexoes[0]?.wabas).toHaveLength(1);
+    expect(resultado.contasIgnoradas).toBe(0);
+  });
+
+  it('conta de cliente entra; a mesma conta em duas BMs fica com a dona', async () => {
+    kit.graph.inspecao = {
+      valido: true,
+      expira: true,
+      permissoes: permissoes(['meta-bm-3', 'meta-bm-2'], null),
+    };
+    kit.graph.wabasDaBm.set('meta-bm-3:CLIENTE', [
+      wabaGraph('meta-waba-2'),
+      wabaGraph('meta-waba-cliente'),
+    ]);
+    const { conexoes } = await kit.conectar.executar(entradaConexao());
+    expect(
+      conexoes.map((item) => [item.bm.metaBmId, item.wabas.map((conta) => conta.metaWabaId)]),
+    ).toEqual([
+      ['meta-bm-3', ['meta-waba-cliente']],
+      ['meta-bm-2', ['meta-waba-2']],
+    ]);
+  });
+
+  it('BM já conectada: troca o token, volta a CONECTADA e substitui as contas', async () => {
     kit.bms.linhas.set(
       BM_ID,
       bm({
@@ -1667,103 +1857,147 @@ describe('ConectarBmCasoDeUso', () => {
       }),
     );
     kit.wabas.linhas.set(WABA_ID, waba({ situacaoConta: 'RESTRITA' }));
-    const entrada: EntradaConectarBm = {
+    kit.wabas.linhas.set('waba-velha', waba({ id: 'waba-velha', metaWabaId: 'meta-velha' }));
+    kit.wabas.linhas.set('waba-ativa', waba({ id: 'waba-ativa', metaWabaId: 'meta-ativa' }));
+    kit.wabas.emAtivacao.add('waba-ativa');
+    kit.graph.inspecao = {
+      valido: true,
+      expira: true,
+      permissoes: permissoes([META_BM], [META_WABA]),
+    };
+    kit.graph.wabasDaBm.set(`${META_BM}:PROPRIA`, [
+      wabaGraph(META_WABA, { nome: 'WABA Graph' }),
+      wabaGraph('meta-velha'),
+    ]);
+    const entrada: EntradaConectarBms = {
       organizacaoId: ORG,
       usuarioId: USUARIO,
       codigo: 'code-2',
-      metaBmId: META_BM,
-      metaWabaId: META_WABA,
-      metaNumeroTelefoneId: null,
+      estado: 'estado-1',
     };
-    const resultado = await kit.conectar.executar(entrada);
+    const { conexoes } = await kit.conectar.executar(entrada);
 
-    expect(resultado.reautorizada).toBe(true);
+    expect(conexoes[0]?.reautorizada).toBe(true);
     expect(kit.bms.linhas.size).toBe(1);
     expect(kit.bms.obter(BM_ID)).toMatchObject({
       status: 'CONECTADA',
       motivoReautorizacao: null,
       reautorizadaEm: AGORA,
       conectadaEm: em(-24 * HORA),
-      nome: 'BM Loja',
+      nome: 'BM Graph',
       limiteMensagens: 'TIER_1K',
-      tokenCifrado: `cifrado(meta-token:${BM_ID})token-novo`,
-      sincronizacaoSolicitadaEm: AGORA,
+      tokenCifrado: `cifrado(meta-token:${BM_ID})token-novo-longo`,
     });
-    expect(kit.wabas.linhas.size).toBe(1);
+    // A desmarcada sai; a que tem ativação em andamento fica.
+    expect([...kit.wabas.linhas.keys()].sort()).toEqual([WABA_ID, 'waba-ativa']);
     expect(kit.wabas.obter(WABA_ID)).toMatchObject({
       situacaoConta: 'RESTRITA',
       nome: 'WABA Graph',
-      webhooksAssinadosEm: AGORA,
-    });
-    expect(resultado.waba).toMatchObject({
-      id: WABA_ID,
-      disponivelParaAtivacao: false,
-      motivoIndisponivel: 'a conta está restrita pela Meta',
+      webhooksAssinadosEm: null,
     });
     const [auditoria] = kit.auditoria.entradas;
-    expect(auditoria).toMatchObject({
-      acao: 'meta.bm_reautorizada',
-      recursoId: BM_ID,
-      dados: { metaBmId: META_BM, metaWabaId: META_WABA, numeroNoCadastro: false },
-    });
+    expect(auditoria).toMatchObject({ acao: 'meta.bm_reautorizada', recursoId: BM_ID });
     expect(auditoria).not.toHaveProperty('ip');
     expect(auditoria).not.toHaveProperty('rastreio');
     expect(kit.agendador.sincronizacoes).toEqual([BM_ID]);
   });
 
-  it('BM já conectada com WABA nova: acrescenta a WABA à BM', async () => {
-    const resultado = await kit.conectar.executar(entradaConexao({ metaBmId: META_BM }));
-    expect(resultado.reautorizada).toBe(true);
-    expect(kit.wabas.obter(idGerado(1))).toMatchObject({
-      bmId: BM_ID,
-      metaWabaId: 'meta-waba-2',
-      organizacaoId: ORG,
-    });
-    expect(kit.wabas.linhas.size).toBe(2);
+  it('Meta recusa o nome e as contas da BM: conecta, mantém o que havia e avisa', async () => {
+    kit.graph.inspecao = {
+      valido: true,
+      expira: true,
+      permissoes: permissoes([META_BM], [META_WABA]),
+    };
+    kit.graph.falhaFixa.lerBm = falha(200);
+    kit.graph.recusaWabas.set(`${META_BM}:PROPRIA`, falha(100));
+    const { conexoes } = await kit.conectar.executar(entradaConexao());
+    expect(conexoes[0]).toMatchObject({ contasLidas: false, bm: { nome: 'BM Loja' } });
+    expect(conexoes[0]?.wabas.map((conta) => conta.id)).toEqual([WABA_ID]);
   });
 
-  it('código recusado: META_CODIGO_INVALIDO sem gravar nada', async () => {
-    kit.graph.falhaFixa.trocarCodigoPorToken = falha(100);
+  it.each([
+    ['inexistente ou vencido', 'estado-x', {}],
+    ['de outro usuário', 'estado-1', { usuarioId: 'usuario-2' }],
+    ['de outra organização', 'estado-1', { organizacaoId: OUTRA_ORG }],
+  ])('state %s: META_CONEXAO_EXPIRADA sem chamar a Meta', async (_nome, estado, mudancas) => {
+    await expect(
+      kit.conectar.executar(entradaConexao({ estado, ...mudancas })),
+    ).rejects.toMatchObject({ codigo: 'META_CONEXAO_EXPIRADA', tipo: 'REGRA_NEGOCIO' });
+    expect(kit.graph.chamadas).toEqual([]);
+    esperarNadaGravado();
+  });
+
+  it('o state vale uma vez só', async () => {
+    await kit.conectar.executar(entradaConexao());
+    await expect(kit.conectar.executar(entradaConexao())).rejects.toMatchObject({
+      codigo: 'META_CONEXAO_EXPIRADA',
+    });
+  });
+
+  it.each<OperacaoGraph>(['trocarCodigoPorToken', 'inspecionarToken', 'alongarToken'])(
+    'recusa em %s: META_CODIGO_INVALIDO sem gravar',
+    async (operacao) => {
+      kit.graph.falhaFixa[operacao] = falha(100);
+      await expect(kit.conectar.executar(entradaConexao())).rejects.toMatchObject({
+        codigo: 'META_CODIGO_INVALIDO',
+      });
+      esperarNadaGravado();
+    },
+  );
+
+  it('token inválido ou de outro app: META_CODIGO_INVALIDO', async () => {
+    kit.graph.inspecao = { ...kit.graph.inspecao, valido: false };
     await expect(kit.conectar.executar(entradaConexao())).rejects.toMatchObject({
       codigo: 'META_CODIGO_INVALIDO',
-      tipo: 'REGRA_NEGOCIO',
     });
-    expect(kit.graph.operacoes()).toEqual(['trocarCodigoPorToken']);
-    expect(kit.bms.linhas.size).toBe(1);
-    expect(kit.wabas.linhas.size).toBe(1);
-    expect(kit.auditoria.entradas).toEqual([]);
-    expect(kit.agendador.sincronizacoes).toEqual([]);
+    esperarNadaGravado();
   });
 
-  it.each<[OperacaoGraph, FalhaMeta]>([
-    ['lerWaba', falha(200)],
-    ['assinarWebhooks', falha(100)],
-  ])('recusa em %s: META_WABA_SEM_ACESSO sem gravar', async (operacao, erro) => {
-    kit.graph.falhaFixa[operacao] = erro;
+  it.each(['business_management', 'whatsapp_business_management'])(
+    'sem %s: META_PERMISSAO_NAO_CONCEDIDA',
+    async (permissao) => {
+      const concedidas = new Map(permissoes(['meta-bm-2'], ['meta-waba-2']));
+      concedidas.delete(permissao);
+      kit.graph.inspecao = { valido: true, expira: true, permissoes: concedidas };
+      await expect(kit.conectar.executar(entradaConexao())).rejects.toMatchObject({
+        codigo: 'META_PERMISSAO_NAO_CONCEDIDA',
+      });
+      esperarNadaGravado();
+    },
+  );
+
+  it('nenhuma BM: META_NENHUMA_BM; acima do teto: META_BMS_DEMAIS', async () => {
+    kit.graph.inspecao = { valido: true, expira: true, permissoes: permissoes([], null) };
     await expect(kit.conectar.executar(entradaConexao())).rejects.toMatchObject({
-      codigo: 'META_WABA_SEM_ACESSO',
-      contexto: { metaWabaId: 'meta-waba-2' },
+      codigo: 'META_NENHUMA_BM',
     });
-    expect(kit.bms.linhas.size).toBe(1);
-    expect(kit.auditoria.entradas).toEqual([]);
+    const demais = Array.from({ length: MAXIMO_BMS_POR_CONEXAO + 1 }, (_, i) => `b${String(i)}`);
+    kit.graph.inspecao = { valido: true, expira: true, permissoes: permissoes(demais, null) };
+    kit.tentativas.abertas.set('estado-1', { organizacaoId: ORG, usuarioId: USUARIO });
+    await expect(kit.conectar.executar(entradaConexao())).rejects.toMatchObject({
+      codigo: 'META_BMS_DEMAIS',
+      contexto: { limite: MAXIMO_BMS_POR_CONEXAO },
+    });
+    esperarNadaGravado();
   });
 
-  it.each<[OperacaoGraph, FalhaMeta, string]>([
-    ['trocarCodigoPorToken', falha(null, null), 'trocar-codigo'],
-    ['lerWaba', falha(1, 500), 'ler-waba'],
-    ['assinarWebhooks', falha(4), 'assinar-webhooks'],
-  ])('Meta indisponível em %s: 503 META_INDISPONIVEL', async (operacao, erro, rotulo) => {
-    kit.graph.falhaFixa[operacao] = erro;
+  it.each<[OperacaoGraph, string]>([
+    ['trocarCodigoPorToken', 'trocar-codigo'],
+    ['inspecionarToken', 'conferir-token'],
+    ['lerBm', 'ler-bm'],
+    ['listarWabasDaBm', 'listar-wabas'],
+  ])('Meta indisponível em %s: 503 sem gravar', async (operacao, rotulo) => {
+    kit.graph.falhaFixa[operacao] = falha(null, null);
     await expect(kit.conectar.executar(entradaConexao())).rejects.toMatchObject({
       codigo: 'META_INDISPONIVEL',
       tipo: 'INDISPONIVEL',
       contexto: { operacao: rotulo },
     });
-    expect(kit.bms.linhas.size).toBe(1);
+    esperarNadaGravado();
   });
 
   it('erro que não é da Meta sobe sem tradução', async () => {
-    kit.graph.falhaFixa.trocarCodigoPorToken = new Error('boom');
+    kit.graph.falhaFixa.lerBm = new Error('boom');
     await expect(kit.conectar.executar(entradaConexao())).rejects.toThrow('boom');
   });
 
@@ -1771,7 +2005,6 @@ describe('ConectarBmCasoDeUso', () => {
     kit = montar({ habilitado: false });
     await expect(kit.conectar.executar(entradaConexao())).rejects.toMatchObject({
       codigo: 'META_INTEGRACAO_DESATIVADA',
-      tipo: 'INDISPONIVEL',
     });
     expect(kit.graph.chamadas).toEqual([]);
   });
@@ -1835,6 +2068,29 @@ describe('SincronizarBmCasoDeUso', () => {
       organizacaoId: ORG,
       wabaId: WABA_ID,
       sincronizadoEm: AGORA,
+    });
+  });
+
+  it('assina os webhooks só da WABA que ainda não os tem', async () => {
+    const antes = em(-HORA);
+    kit.wabas.linhas.set(WABA_ID, waba({ webhooksAssinadosEm: antes }));
+    kit.wabas.linhas.set(
+      'waba-2',
+      waba({ id: 'waba-2', metaWabaId: 'meta-waba-2', webhooksAssinadosEm: null }),
+    );
+    expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('SINCRONIZADA');
+    expect(kit.graph.chamadasDe('assinarWebhooks')).toEqual([[TOKEN, 'meta-waba-2']]);
+    expect(kit.wabas.obter(WABA_ID).webhooksAssinadosEm).toEqual(antes);
+    expect(kit.wabas.obter('waba-2').webhooksAssinadosEm).toEqual(AGORA);
+  });
+
+  it('assinatura recusada: sincroniza mesmo assim e tenta na próxima', async () => {
+    kit.wabas.linhas.set(WABA_ID, waba({ webhooksAssinadosEm: null }));
+    kit.graph.falhaFixa.assinarWebhooks = falha(200);
+    expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('SINCRONIZADA');
+    expect(kit.wabas.obter(WABA_ID)).toMatchObject({
+      webhooksAssinadosEm: null,
+      sincronizadaEm: AGORA,
     });
   });
 
@@ -2220,13 +2476,6 @@ describe('PrepararAtivacaoWabaCasoDeUso', () => {
       'REGRA_NEGOCIO',
     ],
     [
-      'WABA com saúde BLOCKED',
-      (k) => k.wabas.linhas.set(WABA_ID, waba({ saude: 'BLOCKED' })),
-      {},
-      'META_WABA_INDISPONIVEL',
-      'REGRA_NEGOCIO',
-    ],
-    [
       'teto de números atingido (números + ativações em andamento)',
       (k) => {
         k.bms.linhas.set(BM_ID, bm({ maxNumeros: 2 }));
@@ -2246,6 +2495,12 @@ describe('PrepararAtivacaoWabaCasoDeUso', () => {
     });
     expect(kit.ativacoes.linhas.size).toBe(antes);
     expect(kit.auditoria.entradas).toEqual([]);
+  });
+
+  it('saúde BLOCKED não impede a ativação (ADR-022)', async () => {
+    kit.wabas.linhas.set(WABA_ID, waba({ saude: 'BLOCKED' }));
+    await kit.preparar.executar(entradaPreparar());
+    expect(kit.ativacoes.linhas.size).toBe(1);
   });
 
   it('mensagens de recusa citam o motivo e o limite', async () => {
@@ -2785,27 +3040,10 @@ describe('listagens e consultas', () => {
 });
 
 describe('ObterConfiguracaoMetaCasoDeUso e exigirMetaHabilitada', () => {
-  it('habilitada: devolve os ids públicos, nunca o token de verificação', () => {
-    const configuracao = kit.obterConfiguracao.executar();
-    expect(configuracao).toEqual({
-      habilitado: true,
-      appId: 'app-1',
-      configId: 'config-1',
-      graphVersao: 'v23.0',
-      embeddedSignupVersao: 'v4',
-    });
-    expect(JSON.stringify(configuracao)).not.toContain('verifica-1');
-  });
-
-  it('desativada: tudo nulo', () => {
+  it('diz só se a integração está ativa', () => {
+    expect(kit.obterConfiguracao.executar()).toEqual({ habilitado: true });
     kit = montar({ habilitado: false });
-    expect(kit.obterConfiguracao.executar()).toEqual({
-      habilitado: false,
-      appId: null,
-      configId: null,
-      graphVersao: null,
-      embeddedSignupVersao: null,
-    });
+    expect(kit.obterConfiguracao.executar()).toEqual({ habilitado: false });
   });
 
   it('exigirMetaHabilitada lança META_INTEGRACAO_DESATIVADA só com a integração desligada', () => {

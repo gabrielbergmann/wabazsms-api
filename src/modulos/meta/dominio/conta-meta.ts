@@ -25,6 +25,15 @@ export interface BmMeta {
   atualizadoEm: Date;
 }
 
+/** Por que a Meta marca a saúde como `BLOCKED`, no idioma em que ela respondeu (ADR-022). */
+export interface MotivoSaude {
+  /** Nó com problema, como a Meta o chama (`WABA`, `BUSINESS`, `APP`...). */
+  entidade: string;
+  codigo: number | null;
+  descricao: string;
+  solucao: string | null;
+}
+
 export interface WabaMeta {
   id: string;
   organizacaoId: string;
@@ -32,6 +41,7 @@ export interface WabaMeta {
   metaWabaId: string;
   nome: string | null;
   saude: string | null;
+  motivosSaude: readonly MotivoSaude[];
   situacaoConta: SituacaoContaMeta;
   limiteMensagens: string | null;
   ultimoAlertaTipo: string | null;
@@ -64,11 +74,12 @@ export interface NumeroWaba {
   sincronizadoEm: Date;
 }
 
-/** Motivo, em linguagem simples, de a WABA não aceitar novas ativações; `null` se aceita. */
-export function motivoWabaIndisponivel(
-  waba: Pick<WabaMeta, 'saude' | 'situacaoConta'>,
-): string | null {
-  switch (waba.situacaoConta) {
+/**
+ * Motivo, em linguagem simples, de a conta não aceitar novas ativações; `null` se aceita. A saúde
+ * `BLOCKED` não entra: ela fala de enviar mensagens, não de adicionar números (ADR-022).
+ */
+export function motivoWabaIndisponivel(situacaoConta: SituacaoContaMeta): string | null {
+  switch (situacaoConta) {
     case 'BANIDA':
       return 'a Meta baniu a conta';
     case 'BANIMENTO_AGENDADO':
@@ -76,7 +87,7 @@ export function motivoWabaIndisponivel(
     case 'RESTRITA':
       return 'a conta está restrita pela Meta';
     case 'NORMAL':
-      return waba.saude === 'BLOCKED' ? 'a Meta bloqueou o envio de mensagens da conta' : null;
+      return null;
   }
 }
 

@@ -193,14 +193,12 @@ describe('esperaAntesDaTentativa', () => {
 
 describe('motivoWabaIndisponivel', () => {
   it.each([
-    ['BANIDA', null, 'a Meta baniu a conta'],
-    ['BANIMENTO_AGENDADO', null, 'a Meta agendou o banimento da conta'],
-    ['RESTRITA', 'AVAILABLE', 'a conta está restrita pela Meta'],
-    ['NORMAL', 'BLOCKED', 'a Meta bloqueou o envio de mensagens da conta'],
-    ['NORMAL', 'LIMITED', null],
-    ['NORMAL', null, null],
-  ] as const)('situação %s com saúde %p: %p', (situacaoConta, saude, motivo) => {
-    expect(motivoWabaIndisponivel({ situacaoConta, saude })).toBe(motivo);
+    ['BANIDA', 'a Meta baniu a conta'],
+    ['BANIMENTO_AGENDADO', 'a Meta agendou o banimento da conta'],
+    ['RESTRITA', 'a conta está restrita pela Meta'],
+    ['NORMAL', null],
+  ] as const)('situação %s: %p', (situacaoConta, motivo) => {
+    expect(motivoWabaIndisponivel(situacaoConta)).toBe(motivo);
   });
 });
 
@@ -316,13 +314,16 @@ describe('MetaErros', () => {
       {},
     ],
     ['codigoInvalido', MetaErros.codigoInvalido(), 'META_CODIGO_INVALIDO', 'REGRA_NEGOCIO', {}],
+    ['conexaoExpirada', MetaErros.conexaoExpirada(), 'META_CONEXAO_EXPIRADA', 'REGRA_NEGOCIO', {}],
     [
-      'wabaSemAcesso',
-      MetaErros.wabaSemAcesso('meta-waba-1'),
-      'META_WABA_SEM_ACESSO',
+      'permissaoNaoConcedida',
+      MetaErros.permissaoNaoConcedida(),
+      'META_PERMISSAO_NAO_CONCEDIDA',
       'REGRA_NEGOCIO',
-      { metaWabaId: 'meta-waba-1' },
+      {},
     ],
+    ['nenhumaBm', MetaErros.nenhumaBm(), 'META_NENHUMA_BM', 'REGRA_NEGOCIO', {}],
+    ['bmsDemais', MetaErros.bmsDemais(100), 'META_BMS_DEMAIS', 'REGRA_NEGOCIO', { limite: 100 }],
     [
       'bmNaoEncontrada',
       MetaErros.bmNaoEncontrada('bm-1'),
@@ -417,7 +418,7 @@ describe('MetaErros', () => {
   });
 
   it('cobre todas as fábricas do catálogo', () => {
-    expect(Object.keys(MetaErros)).toHaveLength(17);
+    expect(Object.keys(MetaErros)).toHaveLength(20);
   });
 
   it('põe o motivo e o limite na mensagem ao usuário', () => {

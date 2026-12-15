@@ -7,20 +7,14 @@ import { SITUACOES_CONTA_META, STATUS_BM_META } from '../dominio/conta-meta';
 // salvo o PIN na rota própria.
 
 const dataIso = z.iso.datetime();
-const idMeta = z.string().regex(/^\d{1,32}$/, { error: 'Use só os dígitos do id da Meta.' });
 
 export const idRecursoEsquema = z.object({ id: z.uuid() });
 export type IdRecursoEntrada = z.infer<typeof idRecursoEsquema>;
 
-export const conectarBmEsquema = z
-  .strictObject({
-    codigo: z.string().min(1).max(2048),
-    metaBmId: idMeta,
-    metaWabaId: idMeta,
-    metaNumeroTelefoneId: idMeta.optional(),
-  })
-  .meta({ id: 'ConectarBmEntrada' });
-export type ConectarBmEntrada = z.infer<typeof conectarBmEsquema>;
+export const conectarBmsEsquema = z
+  .strictObject({ codigo: z.string().min(1).max(4096), estado: z.string().min(1).max(128) })
+  .meta({ id: 'ConectarBmsEntrada' });
+export type ConectarBmsEntrada = z.infer<typeof conectarBmsEsquema>;
 
 export const listarWabasEsquema = z.object({
   disponivelParaAtivacao: z
@@ -46,15 +40,14 @@ export const verificacaoWebhookEsquema = z.object({
 });
 
 export const configuracaoMetaEsquema = z
-  .object({
-    habilitado: z.boolean(),
-    appId: z.string().nullable(),
-    configId: z.string().nullable(),
-    graphVersao: z.string().nullable(),
-    embeddedSignupVersao: z.string().nullable(),
-  })
+  .object({ habilitado: z.boolean() })
   .meta({ id: 'ConfiguracaoMeta' });
 export type ConfiguracaoMetaResposta = z.infer<typeof configuracaoMetaEsquema>;
+
+export const inicioConexaoMetaEsquema = z
+  .object({ url: z.url() })
+  .meta({ id: 'InicioConexaoMeta' });
+export type InicioConexaoMetaResposta = z.infer<typeof inicioConexaoMetaEsquema>;
 
 export const bmEsquema = z
   .object({
@@ -72,6 +65,13 @@ export const bmEsquema = z
   .meta({ id: 'BmMeta' });
 export type BmResposta = z.infer<typeof bmEsquema>;
 
+const motivoSaudeEsquema = z.object({
+  entidade: z.string(),
+  codigo: z.number().int().nullable(),
+  descricao: z.string(),
+  solucao: z.string().nullable(),
+});
+
 export const wabaEsquema = z
   .object({
     id: z.uuid(),
@@ -79,6 +79,7 @@ export const wabaEsquema = z
     metaWabaId: z.string(),
     nome: z.string().nullable(),
     saude: z.string().nullable(),
+    motivosSaude: z.array(motivoSaudeEsquema),
     situacaoConta: z.enum(SITUACOES_CONTA_META),
     limiteMensagens: z.string().nullable(),
     ultimoAlertaTipo: z.string().nullable(),
@@ -91,7 +92,17 @@ export const wabaEsquema = z
 export type WabaResposta = z.infer<typeof wabaEsquema>;
 
 export const conexaoMetaEsquema = z
-  .object({ bm: bmEsquema, waba: wabaEsquema, reautorizada: z.boolean() })
+  .object({
+    conexoes: z.array(
+      z.object({
+        bm: bmEsquema,
+        wabas: z.array(wabaEsquema),
+        reautorizada: z.boolean(),
+        contasLidas: z.boolean(),
+      }),
+    ),
+    contasIgnoradas: z.number().int(),
+  })
   .meta({ id: 'ConexaoMeta' });
 export type ConexaoMetaResposta = z.infer<typeof conexaoMetaEsquema>;
 

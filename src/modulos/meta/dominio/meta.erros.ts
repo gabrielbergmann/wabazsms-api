@@ -29,13 +29,32 @@ export const MetaErros = {
       mensagemUsuario:
         'A Meta não aceitou a conexão: o código venceu ou já foi usado. Abra a conexão com a Meta de novo.',
     }),
-  wabaSemAcesso: (metaWabaId: string): ErroDominio =>
+  conexaoExpirada: (): ErroDominio =>
     new ErroDominio({
-      codigo: 'META_WABA_SEM_ACESSO',
+      codigo: 'META_CONEXAO_EXPIRADA',
       tipo: 'REGRA_NEGOCIO',
       mensagemUsuario:
-        'O WabazSMS não recebeu acesso a esta conta do WhatsApp. Refaça a conexão e escolha a conta certa.',
-      contexto: { metaWabaId },
+        'A conexão com a Meta expirou ou começou em outra conta ou organização. Clique em Conectar conta Meta de novo.',
+    }),
+  permissaoNaoConcedida: (): ErroDominio =>
+    new ErroDominio({
+      codigo: 'META_PERMISSAO_NAO_CONCEDIDA',
+      tipo: 'REGRA_NEGOCIO',
+      mensagemUsuario:
+        'A Meta não liberou o acesso às BMs e às contas do WhatsApp. Conecte de novo e aceite todas as permissões.',
+    }),
+  nenhumaBm: (): ErroDominio =>
+    new ErroDominio({
+      codigo: 'META_NENHUMA_BM',
+      tipo: 'REGRA_NEGOCIO',
+      mensagemUsuario: 'Nenhuma BM foi marcada na Meta. Conecte de novo e marque pelo menos uma.',
+    }),
+  bmsDemais: (limite: number): ErroDominio =>
+    new ErroDominio({
+      codigo: 'META_BMS_DEMAIS',
+      tipo: 'REGRA_NEGOCIO',
+      mensagemUsuario: `Você marcou BMs demais. Conecte de novo e marque até ${String(limite)}.`,
+      contexto: { limite },
     }),
   bmNaoEncontrada: (bmId: string): ErroDominio =>
     new ErroDominio({

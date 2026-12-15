@@ -17,8 +17,9 @@ import {
   UsuarioAtual,
 } from '../../../compartilhado/apresentacao/acesso/usuario-atual.decorator';
 import { LimitarRequisicoes } from '../../../compartilhado/apresentacao/limites/limitar-requisicoes.decorator';
-import { ConectarBmCasoDeUso } from '../aplicacao/casos-de-uso/conectar-bm.caso-de-uso';
+import { ConectarBmsCasoDeUso } from '../aplicacao/casos-de-uso/conectar-bms.caso-de-uso';
 import { DesconectarBmCasoDeUso } from '../aplicacao/casos-de-uso/desconectar-bm.caso-de-uso';
+import { IniciarConexaoMetaCasoDeUso } from '../aplicacao/casos-de-uso/iniciar-conexao-meta.caso-de-uso';
 import { ListarAtivacoesWabaCasoDeUso } from '../aplicacao/casos-de-uso/listar-ativacoes-waba.caso-de-uso';
 import { ListarBmsCasoDeUso } from '../aplicacao/casos-de-uso/listar-bms.caso-de-uso';
 import { ListarNumerosWabaCasoDeUso } from '../aplicacao/casos-de-uso/listar-numeros-waba.caso-de-uso';
@@ -36,14 +37,16 @@ import {
   type BmDetalheResposta,
   bmDesconectadaEsquema,
   bmDetalheEsquema,
-  type ConectarBmEntrada,
+  type ConectarBmsEntrada,
   type ConexaoMetaResposta,
   type ConfiguracaoMetaResposta,
-  conectarBmEsquema,
+  conectarBmsEsquema,
   conexaoMetaEsquema,
   configuracaoMetaEsquema,
   type IdRecursoEntrada,
   idRecursoEsquema,
+  type InicioConexaoMetaResposta,
+  inicioConexaoMetaEsquema,
   type ListaBmsResposta,
   type ListaNumerosResposta,
   type ListarAtivacoesEntrada,
@@ -68,7 +71,8 @@ import {
 export class MetaControlador {
   constructor(
     private readonly obterConfiguracao: ObterConfiguracaoMetaCasoDeUso,
-    private readonly conectarBm: ConectarBmCasoDeUso,
+    private readonly iniciarConexao: IniciarConexaoMetaCasoDeUso,
+    private readonly conectarBms: ConectarBmsCasoDeUso,
     private readonly listarBms: ListarBmsCasoDeUso,
     private readonly obterBm: ObterBmCasoDeUso,
     private readonly solicitarSincronizacao: SolicitarSincronizacaoBmCasoDeUso,
@@ -84,39 +88,55 @@ export class MetaControlador {
   @ApenasSessao()
   @ApiOperation({
     operationId: 'obterConfiguracaoMeta',
-    summary: 'Ids públicos do app da Meta para o Embedded Signup',
+    summary: 'Diz se a integração com a Meta está ativa',
   })
   @ApiResponse({ status: 200, standardSchema: configuracaoMetaEsquema })
   configuracao(): ConfiguracaoMetaResposta {
     return this.obterConfiguracao.executar();
   }
 
+  @Post('conexoes/inicio')
+  @ExigePermissao('meta:gerenciar')
+  @LimitarRequisicoes('meta')
+  @ApiOperation({
+    operationId: 'iniciarConexaoMeta',
+    summary: 'Começa o login da Meta e devolve a URL para abrir',
+  })
+  @ApiResponse({ status: 201, standardSchema: inicioConexaoMetaEsquema })
+  async iniciar(@UsuarioAtual() usuario: UsuarioAutenticado): Promise<InicioConexaoMetaResposta> {
+    return this.iniciarConexao.executar({
+      organizacaoId: organizacaoAtiva(usuario),
+      usuarioId: usuario.usuarioId,
+    });
+  }
+
   @Post('conexoes')
   @ExigePermissao('meta:gerenciar')
   @LimitarRequisicoes('meta')
   @ApiOperation({
-    operationId: 'conectarBmMeta',
-    summary: 'Conecta ou reconecta a BM com o código do Embedded Signup',
+    operationId: 'conectarBmsMeta',
+    summary: 'Conecta ou reconecta as BMs marcadas no login da Meta',
   })
   @ApiResponse({ status: 201, standardSchema: conexaoMetaEsquema })
   async conectar(
-    @Body({ schema: conectarBmEsquema }) corpo: ConectarBmEntrada,
+    @Body({ schema: conectarBmsEsquema }) corpo: ConectarBmsEntrada,
     @UsuarioAtual() usuario: UsuarioAutenticado,
   ): Promise<ConexaoMetaResposta> {
-    const resultado = await this.conectarBm.executar({
+    const resultado = await this.conectarBms.executar({
       organizacaoId: organizacaoAtiva(usuario),
       usuarioId: usuario.usuarioId,
       codigo: corpo.codigo,
-      metaBmId: corpo.metaBmId,
-      metaWabaId: corpo.metaWabaId,
-      metaNumeroTelefoneId: corpo.metaNumeroTelefoneId ?? null,
+      estado: corpo.estado,
       ip: usuario.ip,
       rastreio: usuario.requestId,
     });
     return {
-      bm: paraBm(resultado.bm),
-      waba: paraWaba(resultado.waba),
-      reautorizada: resultado.reautorizada,
+      conexoes: resultado.conexoes.map((conexao) => ({
+        ...conexao,
+        bm: paraBm(conexao.bm),
+        wabas: conexao.wabas.map(paraWaba),
+      })),
+      contasIgnoradas: resultado.contasIgnoradas,
     };
   }
 

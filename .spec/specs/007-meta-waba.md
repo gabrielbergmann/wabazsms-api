@@ -10,13 +10,13 @@
 | Slug | `meta-waba` |
 | Status | Concluída |
 | Criada em | 2026-12-03 |
-| Atualizada em | 2026-12-07 |
+| Atualizada em | 2026-12-15 |
 | Responsável | Gabriel (decisões provisórias do agente) |
 
 ## Objetivo
 
-Permitir que o Admin conecte as BMs da organização pelo Embedded Signup do app da Meta da
-Cronn, acompanhe BMs, WABAs e números (status, qualidade e limites) num só lugar e, ao
+Permitir que o Admin conecte as BMs da organização pelo Login do Facebook para Empresas
+(sem informar número de telefone, várias BMs de uma vez), acompanhe BMs, WABAs e números (status, qualidade e limites) num só lugar e, ao
 comprar um número, ative-o direto numa WABA sem copiar o código (HU03, HU07 do PRD;
 RF-META-01 a RF-META-08).
 
@@ -38,12 +38,12 @@ HTTP falso local.
 ## Escopo
 
 **Dentro do escopo**
-- Configuração pública do Embedded Signup para o app (`GET /v1/meta/configuracao`), com o
+- Situação da integração para o app (`GET /v1/meta/configuracao`), com o
   recurso desativado quando as credenciais da Meta não estão configuradas (DP-11, DP-16).
-- Conexão de BM: troca do `code` do Embedded Signup pelo token de integração do negócio
-  no servidor, assinatura dos webhooks da WABA, token cifrado (AES-256-GCM).
-- Reautorização (refazer o Embedded Signup numa BM já conectada) e marcação automática de
-  BM que exige reautorização.
+- Conexão de BMs pelo Login do Facebook para Empresas (variação "Geral", token de usuário):
+  o Admin marca na Meta as BMs e as contas do WhatsApp; a API troca o `code` pelo token no
+  servidor, lê as BMs e WABAs marcadas e grava o token cifrado (AES-256-GCM).
+- Reautorização (refazer o login) e marcação automática de BM que exige reautorização.
 - Sincronização de BMs, WABAs e números: rotina a cada 6 h e sob demanda.
 - Leitura de status, qualidade, nome de exibição, saúde e limite de mensagens.
 - Desconexão de BM, apagando o token e os dados sincronizados.
@@ -58,19 +58,21 @@ HTTP falso local.
 - Envio de mensagens, modelos, cobrança de conversas e pedido de aumento de limite (PRD,
   Escopo).
 - Troca de nome de exibição, troca de PIN, `deregister` e exclusão de número na Meta.
-- Listar todas as WABAs de uma BM pela Graph API: cada WABA entra por uma sessão do
-  Embedded Signup (ADR-003).
+- Cadastro incorporado do WhatsApp (Embedded Signup): exige um número de telefone para
+  conectar (ADR-019).
 - Ativação na WABA pela API pública (spec 009): só pelo app nesta versão.
 - Adaptador simulado da Meta para o ambiente local: sem credenciais, o recurso aparece
   desativado (DP-16).
 - Telas do app (repositório `wabazsms-app`).
-- Embedded Signup v5 e o ID de WAAC (coluna `waac_id` existe, mas fica nula até a fase 2
-  do novo modelo de contas da Meta).
+- ID de WAAC (coluna `waac_id` existe, mas fica nula até a fase 2 do novo modelo de contas
+  da Meta).
+- Exibir a data de vencimento do token (cerca de 60 dias): ao vencer, o RF11 avisa.
 
 ## Histórias de usuário
 
-- **HU01** — Como Admin, quero conectar a BM da minha organização pelo fluxo oficial da
-  Meta, para usar as WABAs dela no WabazSMS sem compartilhar senha. (PRD HU03, HU07)
+- **HU01** — Como Admin, quero conectar as BMs da minha organização pelo login oficial da
+  Meta, escolhendo quais BMs e contas do WhatsApp liberar e sem precisar de um número, para
+  usá-las no WabazSMS sem compartilhar senha. (PRD HU03, HU07)
 - **HU02** — Como Admin ou Operador, quero ver BMs, WABAs e números com status, qualidade
   e limites, para acompanhar a operação num só lugar. (PRD HU07)
 - **HU03** — Como Admin ou Operador, quero comprar um número e já ativá-lo numa WABA com
@@ -97,24 +99,40 @@ HTTP falso local.
 **Configuração e conexão**
 
 - **RF01** (HU01) — O sistema DEVE informar ao app, em `GET /v1/meta/configuracao`, se a
-  integração com a Meta está habilitada e, quando estiver, o `appId`, o `configId` e a
-  versão da Graph API, nunca o segredo do app. _(ubíquo)_
+  integração com a Meta está habilitada. _(ubíquo)_
 - **RF02** (HU01) — SE as variáveis `META_APP_ID`, `META_APP_SECRET` e `META_CONFIG_ID`
   não estiverem todas configuradas, ENTÃO o sistema DEVE responder a toda rota de Meta
   (exceto a de configuração) e a todo pedido com `ativacaoWaba` com o erro
   `META_INTEGRACAO_DESATIVADA`, e responder 404 ao webhook da Meta. _(indesejado)_
-- **RF03** (HU01) — QUANDO o Admin enviar o `code` do Embedded Signup com os ids da BM e da
-  WABA, o sistema DEVE trocar o `code` pelo token de integração do negócio servidor a
-  servidor, confirmar o acesso à WABA, assinar os webhooks da WABA, cifrar e gravar o
-  token, gravar BM e WABA na organização ativa, enfileirar a sincronização e registrar a
+- **RF03** (HU01) — QUANDO o Admin iniciar a conexão, o sistema DEVE criar um `state`
+  aleatório de uso único, válido por 10 min e preso ao usuário e à organização ativa, e
+  devolver a URL do login da Meta com `client_id`, `config_id`, `redirect_uri`, `state` e
+  `response_type=code`. _(evento)_
+- **RF03a** (HU01) — QUANDO o app enviar o `code` e o `state` do retorno, o sistema DEVE
+  consumir o `state`, trocar o `code` pelo token servidor a servidor, conferir no
+  `debug_token` que o token é válido e é deste app, trocá-lo pelo de longa duração quando
+  ele tiver vencimento, ler as BMs e WABAs marcadas, gravar cada BM com o token cifrado e as
+  WABAs dela na organização ativa, enfileirar a sincronização de cada BM e registrar a
   auditoria `meta.bm_conectada`. _(evento)_
-- **RF04** (HU01) — SE a troca do `code` falhar (código vencido, já usado ou inválido),
-  ENTÃO o sistema DEVE recusar a conexão com o erro `META_CODIGO_INVALIDO` sem gravar
+- **RF03b** (HU01) — QUANDO a Meta omitir a lista de BMs ou de WABAs permitidas (o Admin
+  escolheu "todas"), o sistema DEVE usar todas as BMs do usuário ou todas as WABAs das BMs
+  lidas. _(evento)_
+- **RF03c** (HU01) — QUANDO uma WABA marcada não pertencer a nenhuma BM marcada, o sistema
+  DEVE deixá-la de fora e informar a quantidade na resposta; BM sem WABA DEVE ser gravada
+  mesmo assim. _(evento)_
+- **RF04** (HU01) — SE o `state` não existir, estiver vencido ou for de outro usuário ou
+  organização, ENTÃO o sistema DEVE responder `META_CONEXAO_EXPIRADA`; SE o `code` ou o
+  token for recusado, `META_CODIGO_INVALIDO`; SE faltar `business_management` ou
+  `whatsapp_business_management`, `META_PERMISSAO_NAO_CONCEDIDA`; SE nenhuma BM for marcada,
+  `META_NENHUMA_BM`; SE houver mais de 100, `META_BMS_DEMAIS`; sempre sem gravar
   nada. _(indesejado)_
-- **RF05** (HU01, HU04) — QUANDO o Embedded Signup for concluído para uma BM já conectada
-  na organização, o sistema DEVE substituir o token cifrado, marcar a BM como conectada,
-  acrescentar a WABA informada se for nova e registrar a auditoria
-  `meta.bm_reautorizada`. _(evento)_
+- **RF04a** (HU01) — SE a Meta recusar a lista de contas de uma das BMs, ENTÃO o sistema DEVE
+  gravar a BM, manter as WABAs que ela já tinha e informar na resposta que a lista não foi
+  lida. _(indesejado)_
+- **RF05** (HU01, HU04) — QUANDO o login for concluído para uma BM já conectada na
+  organização, o sistema DEVE substituir o token cifrado, marcar a BM como conectada,
+  acrescentar as WABAs novas, apagar as que deixaram de ser marcadas (menos a que tiver
+  ativação em andamento) e registrar a auditoria `meta.bm_reautorizada`. _(evento)_
 - **RF06** (HU01) — O sistema NUNCA DEVE devolver ao app, gravar em log ou incluir em erro
   o token da Meta, o `appsecret_proof`, o segredo do app ou o PIN (exceto na rota de PIN
   do RF22). _(ubíquo)_
@@ -123,9 +141,9 @@ HTTP falso local.
 
 - **RF07** (HU02) — O sistema DEVE sincronizar cada BM conectada a cada
   `META_SINCRONIZACAO_INTERVALO_MS` (padrão 6 h, DP-22), atualizando nome e limite da BM,
-  nome, saúde e limite das WABAs e, para cada número, número exibido, nome verificado,
-  status do nome, status de verificação, status, qualidade, plataforma, vazão, saúde e
-  limite. _(ubíquo)_
+  nome, saúde (com os motivos que a Meta der) e limite das WABAs e, para cada número, número
+  exibido, nome verificado, status do nome, status de verificação, status, qualidade, plataforma, vazão, saúde e
+  limite; e DEVE assinar os webhooks da WABA que ainda não os tem assinados. _(ubíquo)_
 - **RF08** (HU02) — QUANDO um Admin ou Operador pedir a sincronização de uma BM, o sistema
   DEVE enfileirá-la e responder 202; SE já houver sincronização dessa BM pendente ou a
   última tiver terminado há menos de `META_SINCRONIZACAO_INTERVALO_MINIMO_MS` (padrão
@@ -157,7 +175,8 @@ HTTP falso local.
 
 - **RF15** (HU03) — ONDE a organização tiver WABA conectada, QUANDO um pedido for criado
   com `ativacaoWaba`, o sistema DEVE validar, na mesma transação do pedido, que a WABA é
-  da organização ativa, que a BM está `CONECTADA`, que a saúde da WABA não é `BLOCKED`,
+  da organização ativa, que a BM está `CONECTADA`, que a conta não está restrita, banida nem
+  com banimento agendado (a saúde `BLOCKED` não impede, ADR-022),
   que o teto de números da BM (quando conhecido) não foi atingido e que o nome de exibição
   tem de 3 a 80 caracteres sem quebra de linha, e DEVE gravar a ativação na etapa
   `AGUARDANDO_NUMERO`. _(opcional)_
@@ -221,7 +240,8 @@ HTTP falso local.
   (RNF-05); o log mascara URL com query, `access_token`, `appsecret_proof`, `pin` e
   `codigoRecebido` (RNF-10).
 - **RNF05** — Sincronização faz no máximo 3 chamadas por WABA por execução (BM, WABA,
-  números), abaixo do limite de 200 chamadas por hora por WABA da Meta.
+  números), mais uma na primeira vez (assinatura dos webhooks), abaixo do limite de 200 chamadas por hora por WABA da Meta.
+- **RNF05a** — A conexão lê até 5 BMs da Meta ao mesmo tempo (3 chamadas por BM).
 - **RNF06** — Limite de requisições: política nova `meta` do limitador da 001
   (`@LimitarRequisicoes('meta')`, variável `LIMITE_META_POR_MINUTO`, padrão 10 por minuto
   por organização) na conexão e na sincronização sob demanda.
@@ -237,8 +257,8 @@ Módulo `src/modulos/meta`, Clean Architecture (skill `arquitetura`).
   estados com as transições abaixo); objeto de valor `NomeExibicao`; `MetaErros` (catálogo);
   `TradutorErroMeta` (código da Meta → `ErroDominio` com mensagem simples e indicação
   `transitorio`, `exigeReautorizacao`).
-- **Aplicação (um caso de uso por classe):** `ObterConfiguracaoMeta`, `ConectarBm`
-  (também reautoriza), `ListarBms`, `ListarWabas`, `ListarNumerosWaba`,
+- **Aplicação (um caso de uso por classe):** `ObterConfiguracaoMeta`,
+  `IniciarConexaoMeta`, `ConectarBms` (também reautoriza), `ListarBms`, `ListarWabas`, `ListarNumerosWaba`,
   `SolicitarSincronizacaoBm`, `SincronizarBm`, `AgendarSincronizacoes`, `DesconectarBm`,
   `MarcarBmExigeReautorizacao`, `PrepararAtivacaoWaba` (chamado pela 006 dentro da
   transação do pedido), `AvancarAtivacaoWaba` (executa a próxima etapa conforme o estado,
@@ -246,6 +266,7 @@ Módulo `src/modulos/meta`, Clean Architecture (skill `arquitetura`).
   `VerPinAtivacao`, `ProcessarWebhookMeta`.
 - **Portas:** `MetaGraphPorta` (operações abaixo), repositórios (`BmMetaRepositorio`,
   `WabaMetaRepositorio`, `NumeroWabaRepositorio`, `AtivacaoWabaRepositorio`),
+  `TentativaConexaoMetaPorta` (`state` no Redis),
   `PedidosConsultaPorta` (lê do módulo `pedidos` o estado, o número, o código recebido e o
   horário de fim da janela de um pedido, por caso de uso exportado pela 006), e as portas
   transversais da 001 (`Cifrador`, `GeradorId`, `Relogio`, `RegistradorAuditoria`,
@@ -259,7 +280,12 @@ Módulo `src/modulos/meta`, Clean Architecture (skill `arquitetura`).
 
 | Operação | Chamada Graph API |
 |---|---|
-| `trocarCodigoPorToken(codigo)` | `GET /{versao}/oauth/access_token?client_id&client_secret&code` |
+| `urlLogin(estado)` | (não chama) `https://www.facebook.com/{versao}/dialog/oauth?client_id&config_id&redirect_uri&state&response_type=code` |
+| `trocarCodigoPorToken(codigo)` | `GET /{versao}/oauth/access_token?client_id&client_secret&redirect_uri&code` |
+| `inspecionarToken(token)` | `GET /{versao}/debug_token?input_token&access_token={app}\|{segredo}` |
+| `alongarToken(token)` | `GET /{versao}/oauth/access_token?grant_type=fb_exchange_token&client_id&client_secret&fb_exchange_token` |
+| `listarBms(token)` | `GET /me/businesses?fields=id,name` (paginado) |
+| `listarWabasDaBm(token, metaBmId, origem)` | `GET /{bm}/owned_whatsapp_business_accounts` ou `/client_whatsapp_business_accounts` (paginado) |
 | `lerBm(token, metaBmId)` | `GET /{bm}?fields=id,name,whatsapp_business_manager_messaging_limit` |
 | `lerWaba(token, metaWabaId)` | `GET /{waba}?fields=id,name,health_status,whatsapp_business_manager_messaging_limit` |
 | `assinarWebhooks(token, metaWabaId)` | `POST /{waba}/subscribed_apps` |
@@ -346,7 +372,8 @@ estado passam pela guarda de `Origin` (001).
 
 | Método e rota | Permissão | Resposta |
 |---|---|---|
-| `GET /v1/meta/configuracao` | sessão | 200 `{ habilitado, appId, configId, graphVersao, embeddedSignupVersao }` (campos nulos quando desabilitado) |
+| `GET /v1/meta/configuracao` | sessão | 200 `{ habilitado }` |
+| `POST /v1/meta/conexoes/inicio` | `meta.gerenciar` | 201 `{ url }` (login da Meta) |
 | `POST /v1/meta/conexoes` | `meta.gerenciar` | 201 `ConexaoMetaResposta` |
 | `GET /v1/meta/bms` | `meta.ler` | 200 `{ itens: BmResposta[] }` |
 | `GET /v1/meta/bms/{id}` | `meta.ler` | 200 `BmResposta` com `wabas` |
@@ -360,28 +387,38 @@ estado passam pela guarda de `Origin` (001).
 | `GET /v1/webhooks/meta` | pública | 200 texto do desafio |
 | `POST /v1/webhooks/meta` | pública + assinatura | 200 `{ recebido: true }` |
 
-Exemplo `POST /v1/meta/conexoes`:
+A Meta devolve o navegador para `APP_URL/integracoes/contas-meta?code&state` (ou
+`?error=access_denied`), que precisa estar em "URIs de redirecionamento do OAuth válidos".
+
+Exemplo `POST /v1/meta/conexoes` (esquema `.strict()`: `codigo` 1..4096, `estado` 1..128):
 
 ```json
-{ "codigo": "AQB...", "metaBmId": "1234567890", "metaWabaId": "108374920556231", "metaNumeroTelefoneId": "1098765" }
+{ "codigo": "AQB...", "estado": "kJ3..." }
 ```
-
-`metaNumeroTelefoneId` é opcional (número verificado no próprio Embedded Signup, DP-11);
-o número entra na sincronização como os demais. Esquema `.strict()`: `codigo` 1..2048,
-ids só dígitos, 1..32.
 
 `ConexaoMetaResposta`:
 
 ```json
 {
-  "bm": { "id": "0193...", "metaBmId": "1234567890", "nome": "Atlas", "status": "CONECTADA",
-          "limiteMensagens": "TIER_2K", "maxNumeros": null, "conectadaEm": "2026-12-03T12:00:00.000Z",
-          "ultimaSincronizacaoEm": null, "erroSincronizacao": null },
-  "waba": { "id": "0193...", "metaWabaId": "108374920556231", "nome": "Atlas · Atendimento",
-            "saude": "AVAILABLE", "situacaoConta": "NORMAL", "limiteMensagens": "TIER_2K",
-            "disponivelParaAtivacao": true, "motivoIndisponivel": null }
+  "conexoes": [
+    {
+      "bm": { "id": "0193...", "metaBmId": "1234567890", "nome": "Atlas", "status": "CONECTADA",
+              "limiteMensagens": null, "maxNumeros": null, "conectadaEm": "2026-12-03T12:00:00.000Z",
+              "ultimaSincronizacaoEm": null, "erroSincronizacao": null },
+      "wabas": [{ "id": "0193...", "metaWabaId": "108374920556231", "nome": "Atlas · Atendimento",
+                  "saude": "AVAILABLE", "motivosSaude": [], "situacaoConta": "NORMAL", "limiteMensagens": "TIER_2K",
+                  "disponivelParaAtivacao": true, "motivoIndisponivel": null }],
+      "reautorizada": false,
+      "contasLidas": true
+    }
+  ],
+  "contasIgnoradas": 0
 }
 ```
+
+`motivosSaude`: `[{ entidade, codigo, descricao, solucao }]`, de `health_status.entities[].errors`
+da Meta, no idioma dela; até 10 itens de até 500 caracteres por texto. `codigo` e `solucao` podem
+ser nulos.
 
 `NumeroWabaResposta`: `{ id, metaNumeroId, numeroExibicao, nomeVerificado, statusNome,
 nomeSolicitado, decisaoNome, motivoRecusaNome, statusVerificacao, status, qualidade,
@@ -411,10 +448,11 @@ esta spec cria `pedidos/aplicacao/portas/ativacao-waba.porta.ts` e a liga no mó
 Erro de validação aborta a criação do pedido sem reservar saldo.
 
 **Erros (código → HTTP):** `META_INTEGRACAO_DESATIVADA` (503), `META_CODIGO_INVALIDO`
-(422), `META_WABA_SEM_ACESSO` (422: o token não acessa a WABA informada),
+(422), `META_CONEXAO_EXPIRADA` (422), `META_PERMISSAO_NAO_CONCEDIDA` (422),
+`META_NENHUMA_BM` (422), `META_BMS_DEMAIS` (422),
 `META_BM_NAO_ENCONTRADA` (404), `META_WABA_NAO_ENCONTRADA` (404),
 `META_ATIVACAO_NAO_ENCONTRADA` (404), `META_BM_EXIGE_REAUTORIZACAO` (422),
-`META_WABA_INDISPONIVEL` (422: saúde `BLOCKED`, banida ou restrita),
+`META_WABA_INDISPONIVEL` (422: restrita, banida ou com banimento agendado),
 `META_BM_LIMITE_NUMEROS` (422), `META_NOME_EXIBICAO_INVALIDO` (400),
 `META_BM_COM_ATIVACAO_EM_ANDAMENTO` (409), `META_PIN_INDISPONIVEL` (404),
 `META_INDISPONIVEL` (503: erro transitório esgotado), `META_WEBHOOK_ASSINATURA_INVALIDA`
@@ -438,7 +476,7 @@ tabela com `organizacao_id`, ids UUID v7, datas `timestamptz(3)`):
   `erro_sincronizacao?`, `criado_em`, `atualizado_em`. Único (`organizacao_id`,
   `meta_bm_id`).
 - `meta_wabas`: `id`, `organizacao_id`, `bm_id` (FK, cascade), `meta_waba_id`, `nome?`,
-  `saude?` (texto), `situacao_conta` (`SituacaoContaMeta`: `NORMAL`, `RESTRITA`,
+  `saude?` (texto), `motivos_saude` (`jsonb`, padrão `[]`), `situacao_conta` (`SituacaoContaMeta`: `NORMAL`, `RESTRITA`,
   `BANIMENTO_AGENDADO`, `BANIDA`), `limite_mensagens?`, `ultimo_alerta_tipo?`,
   `ultimo_alerta_em?`, `webhooks_assinados_em?`, `sincronizada_em?`, `criado_em`,
   `atualizado_em`. Único (`organizacao_id`, `meta_waba_id`); índice (`meta_waba_id`) para
@@ -474,20 +512,21 @@ etapa; notificações (003) `meta.reautorizacao_necessaria` (Admins da organiza�
 **Variáveis de ambiente (esquema Zod da 001 e `.env.example`):** `META_APP_ID`,
 `META_APP_SECRET`, `META_CONFIG_ID`, `META_GRAPH_VERSAO` (padrão `v27.0`),
 `META_GRAPH_URL_BASE` (padrão `https://graph.facebook.com`; os testes apontam para o
-servidor falso), `META_WEBHOOK_TOKEN_VERIFICACAO`, `META_EMBEDDED_SIGNUP_VERSAO` (padrão
-`v4`), `META_HTTP_TEMPO_LIMITE_MS`, `META_SINCRONIZACAO_INTERVALO_MS`,
+servidor falso), `META_WEBHOOK_TOKEN_VERIFICACAO`, `META_HTTP_TEMPO_LIMITE_MS`, `META_SINCRONIZACAO_INTERVALO_MS`,
 `META_SINCRONIZACAO_INTERVALO_MINIMO_MS`, `META_ATIVACAO_TENTATIVAS`, `LIMITE_META_POR_MINUTO`,
 `META_ATIVACAO_VARREDURA_MS`, `META_ATIVACAO_PRAZO_MAXIMO_MS`. Regra Zod: as três
 credenciais (`META_APP_ID`, `META_APP_SECRET`, `META_CONFIG_ID`) vêm todas ou nenhuma;
 com credenciais, `META_WEBHOOK_TOKEN_VERIFICACAO` é obrigatória; configuração parcial
-impede a subida.
+impede a subida. `META_CONFIG_ID` é o id da configuração "Geral" do Login do Facebook para
+Empresas com token de acesso do usuário; `APP_URL` (001) forma a `redirect_uri`.
 
 ### Integrações externas
 
-- **Meta Graph API v27.0** (guia `meta-whatsapp.md`). Permissões:
-  `whatsapp_business_management` (aprovada) e `whatsapp_business_messaging` para
-  `register` (DP-12: Gabriel confere no App Review antes de liberar em produção; sem ela,
-  o registro falha com `META_PERMISSAO_AUSENTE` e mensagem simples).
+- **Meta Graph API v27.0** (guia `meta-whatsapp.md`) e **Login do Facebook para Empresas**.
+  Permissões da configuração: `business_management` (listar as BMs marcadas),
+  `whatsapp_business_management` (contas e números) e `whatsapp_business_messaging` para
+  `register` (DP-12). Sem acesso avançado aprovado no App Review, a permissão só é pedida a
+  quem tem função no app da Meta.
 - **Ambientes:** local e testes sem credenciais (recurso desativado) ou com servidor HTTP
   falso (`node:http` no próprio teste, porta aleatória). Produção com o app da Cronn,
   configurado pelo Gabriel no painel da Meta (passos no guia).
@@ -509,6 +548,7 @@ impede a subida.
 ## Decisões técnicas (ADRs)
 
 ### ADR-001 — Embedded Signup v4 com ids da sessão enviados pelo app (atende: RF03, RF05)
+- **Substituída pela ADR-019** (15/12/2026).
 - **Contexto:** o guia lista v4 e v5; na v5 a sessão troca `waba_id` por
   `messaging_account_ids` e a presença de `phone_number_id` não foi confirmada.
 - **Decisão:** usar v4 (`META_EMBEDDED_SIGNUP_VERSAO=v4`, configurável). O app envia o
@@ -519,17 +559,20 @@ impede a subida.
 - **Consequências:** migrar para v5 exige revisar o contrato da sessão; o campo é
   configurável e a API só depende do id da WABA.
 
-### ADR-002 — Token por BM, substituído a cada nova sessão (atende: RF03, RF05, RF06)
-- **Contexto:** o token de integração do negócio pertence ao portfólio do cliente, não
-  expira por padrão e não tem refresh token.
-- **Decisão:** um token cifrado por (`organizacao_id`, `meta_bm_id`); cada Embedded Signup
-  concluído na mesma BM substitui o token e é a forma de reautorizar.
-- **Motivo:** a reautorização vira o mesmo fluxo da conexão, sem rota nova. Descartado:
-  token por WABA (duplica segredos do mesmo portfólio).
-- **Consequências:** se o token novo não acessar uma WABA antiga, a próxima sincronização
-  marca a BM para reautorização (RF11).
+### ADR-002 — Token por BM, substituído a cada novo login (atende: RF03a, RF05, RF06)
+- **Contexto:** o token é do usuário que fez o login, vale cerca de 60 dias e não tem refresh
+  token; um login pode liberar várias BMs. _(revista em 15/12/2026 pela ADR-019)_
+- **Decisão:** um token cifrado por (`organizacao_id`, `meta_bm_id`), mesmo que o login tenha
+  trazido várias BMs; cada login concluído substitui o token das BMs marcadas e é a forma de
+  reautorizar.
+- **Motivo:** a reautorização vira o mesmo fluxo da conexão, e desconectar uma BM apaga só o
+  token dela. Descartado: token por WABA ou por usuário da Meta (tabela nova sem ganho).
+- **Consequências:** ao vencer ou perder acesso, a próxima sincronização marca a BM para
+  reautorização (RF11). BM que o mesmo usuário desmarcar num novo login também pode perder o
+  acesso e cai nessa regra.
 
 ### ADR-003 — WABAs entram por sessão do Embedded Signup (atende: RF03, RF07)
+- **Substituída pela ADR-020** (15/12/2026).
 - **Contexto:** o guia não documenta a listagem de WABAs de uma BM.
 - **Decisão:** cada sessão acrescenta a WABA escolhida; a sincronização atualiza só as
   WABAs já conhecidas.
@@ -666,7 +709,56 @@ impede a subida.
   `ASSINATURA_WEBHOOK_META` em vez de usar variáveis de ambiente; escrito e não executado
   (Docker parado).
 
+### ADR-019 — Login do Facebook para Empresas no lugar do Embedded Signup (atende: RF03, RF03a, RF04)
+- **Contexto:** o Embedded Signup sempre pede um número de telefone e libera uma WABA por vez;
+  o cliente quer só conectar as BMs que já tem.
+- **Decisão:** configuração "Geral" com token de acesso do usuário, em página inteira: a API
+  monta a URL e guarda o `state`; a Meta volta para `/integracoes/contas-meta`; o app envia
+  `code` e `state` por `POST`.
+- **Motivo:** é o fluxo manual documentado para token de usuário, dispensa número e SDK, e o
+  `POST` mantém a permissão, a 2FA e a guarda de `Origin` já existentes. Descartado: Embedded
+  Signup (exige número), `FB.login` (documentado com `config_id` só para token de usuário do
+  sistema) e retorno direto na API (mais uma rota pública com cookie próprio).
+- **Consequências:** o app precisa de acesso avançado a `business_management`; o token vence em
+  cerca de 60 dias; `META_EMBEDDED_SIGNUP_VERSAO` sai e `META_CONFIG_ID` passa a ser o da
+  configuração nova.
+
+### ADR-020 — BMs e WABAs lidas da Meta a partir do que o token permite (atende: RF03a, RF03b, RF03c, RF04a, RF05)
+- **Contexto:** o retorno do login traz só o `code`; as escolhas do Admin estão em
+  `granular_scopes` do `debug_token`, que omite `target_ids` quando ele escolhe "todas".
+- **Decisão:** BMs = alvos de `business_management` ou `/me/businesses`; WABAs = contas próprias
+  e de clientes dessas BMs, filtradas pelos alvos de `whatsapp_business_management`. A escolha
+  substitui a anterior na BM. Cada BM é gravada na sua transação, depois de todas as leituras.
+- **Motivo:** o servidor não confia em id vindo do navegador; manter uma WABA desmarcada faria
+  a sincronização falhar e derrubar a BM inteira. Descartado: transação única (passa do limite
+  de 5 s do Prisma com muitas BMs).
+- **Consequências:** WABA nova criada depois na Meta só entra num novo login; a assinatura de
+  webhooks da WABA apagada não é cancelada (os avisos dela são ignorados).
+
+### ADR-021 — Webhooks assinados na sincronização (atende: RF03a, RF07)
+- **Contexto:** assinar no login faria uma chamada a mais por WABA dentro da requisição.
+- **Decisão:** o login zera `webhooks_assinados_em`; a sincronização assina as WABAs sem essa
+  data e tolera a recusa (tenta de novo na próxima).
+- **Motivo:** resposta mais rápida e nova tentativa automática. Descartado: recusar a conexão
+  quando a assinatura falha (o cliente veria erro por algo que não impede o uso).
+- **Consequências:** os avisos da Meta começam alguns segundos depois da conexão.
+
+### ADR-022 — Saúde `BLOCKED` informa, mas não impede a ativação (atende: RF07, RF15)
+- **Contexto:** `health_status` diz se a conta consegue **enviar mensagens** e junta WABA, BM e
+  app: um nó bloqueado deixa o total `BLOCKED`. Não é banimento. A documentação da Meta não diz
+  que esse estado impede adicionar, confirmar ou registrar número; quem impede é a restrição da
+  conta, que chega pelo webhook `account_update` (`situacaoConta`).
+- **Decisão:** só `situacaoConta` diferente de `NORMAL` torna a WABA indisponível. Os `errors` da
+  saúde são guardados em `motivos_saude` e devolvidos ao app.
+- **Motivo:** a regra antiga escondia da compra contas em ordem. Descartado: liberar só para alguns
+  códigos de erro (a Meta não publica a lista completa).
+- **Consequências:** se a Meta recusar o número, a ativação falha depois da compra e o pedido segue
+  (ADR-005); o app avisa antes. Comportamento com a Meta real não medido.
+
 ## Riscos e trade-offs
+
+- `business_management` sem acesso avançado → clientes não conseguem conectar; Gabriel pede no
+  App Review e testa antes com quem tem função no app.
 
 - Registro exige `whatsapp_business_messaging` (DP-12) → erro traduzido
   `META_PERMISSAO_AUSENTE`; Gabriel confere no App Review antes de produção.
@@ -683,20 +775,31 @@ impede a subida.
 ## Critérios de aceitação
 
 - [ ] (RF01, RF02) Sem `META_APP_ID`, `GET /v1/meta/configuracao` devolve
-      `{ habilitado: false, ... }` e `GET /v1/meta/bms` devolve 503
+      `{ habilitado: false }` e `GET /v1/meta/bms` devolve 503
       `META_INTEGRACAO_DESATIVADA`; com só uma das três credenciais, a configuração da 001
       recusa a subida (teste do esquema).
-- [ ] (RF03) Com o servidor falso, `POST /v1/meta/conexoes` troca o código, lê a WABA, chama
-      `POST /{waba}/subscribed_apps`, grava BM e WABA, o token fica cifrado no banco (o
-      texto do token não aparece na coluna) e a auditoria `meta.bm_conectada` existe.
-- [ ] (RF04) Servidor falso respondendo erro na troca → 422 `META_CODIGO_INVALIDO` e nenhuma
-      linha em `meta_bms`.
-- [ ] (RF05) Segunda conexão na mesma BM substitui o token, volta o status para `CONECTADA`
-      e grava `meta.bm_reautorizada`.
+- [ ] (RF03) `POST /v1/meta/conexoes/inicio` devolve a URL de `www.facebook.com` com os cinco
+      parâmetros e nunca o segredo do app; duas chamadas geram `state` diferentes.
+- [ ] (RF03a) Com o servidor falso, `POST /v1/meta/conexoes` troca o código com a mesma
+      `redirect_uri`, confere e alonga o token, grava duas BMs marcadas e as WABAs, o token
+      fica cifrado no banco (o texto do token não aparece na coluna), a auditoria
+      `meta.bm_conectada` existe por BM e há um job de sincronização por BM.
+- [ ] (RF03b) Sem `target_ids`, as BMs vêm de `/me/businesses` e nenhuma WABA é filtrada.
+- [ ] (RF03c) WABA marcada de BM não marcada não é gravada e `contasIgnoradas` é 1; BM sem WABA
+      é gravada com `wabas: []`.
+- [ ] (RF04) `state` repetido, vencido, de outro usuário ou de outra organização → 422
+      `META_CONEXAO_EXPIRADA` sem chamar a Meta; erro na troca → 422 `META_CODIGO_INVALIDO`;
+      permissão ausente → 422 `META_PERMISSAO_NAO_CONCEDIDA`; nenhuma linha em `meta_bms`.
+- [ ] (RF04a) Recusa em `owned_whatsapp_business_accounts` de uma BM grava as BMs, mantém as
+      WABAs que ela tinha e devolve `contasLidas: false` nela.
+- [ ] (RF05) Segundo login na mesma BM substitui o token, volta o status para `CONECTADA`,
+      apaga a WABA desmarcada (menos a com ativação em andamento) e grava
+      `meta.bm_reautorizada`.
 - [ ] (RF06) Nenhuma resposta da API e nenhum log capturado no teste contém o token, o
       `appsecret_proof` ou o PIN.
 - [ ] (RF07, RF09) `SincronizarBm` grava os campos do número a partir da resposta do
-      servidor falso e apaga o número local ausente na resposta.
+      servidor falso, apaga o número local ausente na resposta e assina os webhooks só da
+      WABA que ainda não os tem; recusa na assinatura não derruba a BM.
 - [ ] (RF08) Dois pedidos de sincronização seguidos geram um único job.
 - [ ] (RF10) Operador lista BMs; Financeiro recebe 403; BM de outra organização responde 404.
 - [ ] (RF11, RF12) Erro `190` numa chamada marca a BM como `EXIGE_REAUTORIZACAO`, cria
@@ -704,7 +807,9 @@ impede a subida.
       `META_BM_EXIGE_REAUTORIZACAO` sem reservar saldo.
 - [ ] (RF13, RF14) Desconexão apaga token, BM, WABAs e números, grava auditoria e chama
       `DELETE /{waba}/subscribed_apps`; com ativação em andamento, responde 409.
-- [ ] (RF15) Pedido com WABA de outra organização, WABA `BLOCKED` ou nome com 2 caracteres
+- [ ] (RF07, RF15) WABA com saúde `BLOCKED` e conta `NORMAL` fica disponível para ativação e traz
+      os motivos da Meta.
+- [ ] (RF15) Pedido com WABA de outra organização, WABA restrita ou nome com 2 caracteres
       é recusado com o código correspondente e nenhuma reserva é criada (integração com
       Testcontainers).
 - [ ] (RF16, RF17) Com o provedor simulado e o servidor falso, a ativação passa por

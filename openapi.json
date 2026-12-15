@@ -1943,7 +1943,34 @@
             "cookie": []
           }
         ],
-        "summary": "Ids públicos do app da Meta para o Embedded Signup",
+        "summary": "Diz se a integração com a Meta está ativa",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/v1/meta/conexoes/inicio": {
+      "post": {
+        "operationId": "iniciarConexaoMeta",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InicioConexaoMeta"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Começa o login da Meta e devolve a URL para abrir",
         "tags": [
           "meta"
         ]
@@ -1951,14 +1978,14 @@
     },
     "/v1/meta/conexoes": {
       "post": {
-        "operationId": "conectarBmMeta",
+        "operationId": "conectarBmsMeta",
         "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConectarBmEntrada"
+                "$ref": "#/components/schemas/ConectarBmsEntrada"
               }
             }
           }
@@ -1980,7 +2007,7 @@
             "cookie": []
           }
         ],
-        "summary": "Conecta ou reconecta a BM com o código do Embedded Signup",
+        "summary": "Conecta ou reconecta as BMs marcadas no login da Meta",
         "tags": [
           "meta"
         ]
@@ -9304,78 +9331,88 @@
         "properties": {
           "habilitado": {
             "type": "boolean"
-          },
-          "appId": {
-            "nullable": true,
-            "type": "string"
-          },
-          "configId": {
-            "nullable": true,
-            "type": "string"
-          },
-          "graphVersao": {
-            "nullable": true,
-            "type": "string"
-          },
-          "embeddedSignupVersao": {
-            "nullable": true,
-            "type": "string"
           }
         },
         "required": [
-          "habilitado",
-          "appId",
-          "configId",
-          "graphVersao",
-          "embeddedSignupVersao"
+          "habilitado"
         ],
         "additionalProperties": false
       },
-      "ConectarBmEntrada": {
+      "InicioConexaoMeta": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "ConectarBmsEntrada": {
         "type": "object",
         "properties": {
           "codigo": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 2048
+            "maxLength": 4096
           },
-          "metaBmId": {
+          "estado": {
             "type": "string",
-            "pattern": "^\\d{1,32}$"
-          },
-          "metaWabaId": {
-            "type": "string",
-            "pattern": "^\\d{1,32}$"
-          },
-          "metaNumeroTelefoneId": {
-            "type": "string",
-            "pattern": "^\\d{1,32}$"
+            "minLength": 1,
+            "maxLength": 128
           }
         },
         "required": [
           "codigo",
-          "metaBmId",
-          "metaWabaId"
+          "estado"
         ],
         "additionalProperties": false
       },
       "ConexaoMeta": {
         "type": "object",
         "properties": {
-          "bm": {
-            "$ref": "#/components/schemas/BmMeta"
+          "conexoes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bm": {
+                  "$ref": "#/components/schemas/BmMeta"
+                },
+                "wabas": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WabaMeta"
+                  }
+                },
+                "reautorizada": {
+                  "type": "boolean"
+                },
+                "contasLidas": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "bm",
+                "wabas",
+                "reautorizada",
+                "contasLidas"
+              ],
+              "additionalProperties": false
+            }
           },
-          "waba": {
-            "$ref": "#/components/schemas/WabaMeta"
-          },
-          "reautorizada": {
-            "type": "boolean"
+          "contasIgnoradas": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
-          "bm",
-          "waba",
-          "reautorizada"
+          "conexoes",
+          "contasIgnoradas"
         ],
         "additionalProperties": false
       },
@@ -9469,6 +9506,37 @@
             "nullable": true,
             "type": "string"
           },
+          "motivosSaude": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "entidade": {
+                  "type": "string"
+                },
+                "codigo": {
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "descricao": {
+                  "type": "string"
+                },
+                "solucao": {
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "entidade",
+                "codigo",
+                "descricao",
+                "solucao"
+              ],
+              "additionalProperties": false
+            }
+          },
           "situacaoConta": {
             "type": "string",
             "enum": [
@@ -9512,6 +9580,7 @@
           "metaWabaId",
           "nome",
           "saude",
+          "motivosSaude",
           "situacaoConta",
           "limiteMensagens",
           "ultimoAlertaTipo",

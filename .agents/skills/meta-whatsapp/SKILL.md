@@ -1,12 +1,12 @@
 ---
 name: meta-whatsapp
 description: >-
-  Integração do wabazsms-api com a Meta: conexão de BMs pelo Embedded Signup do app da
-  Cronn, tokens criptografados que nunca vão ao app, sincronização de BMs, WABAs,
+  Integração do wabazsms-api com a Meta: conexão de BMs pelo Login do Facebook para
+  Empresas do app da Cronn, tokens criptografados que nunca vão ao app, sincronização de BMs, WABAs,
   números, status, qualidade e limites, ativação do número comprado numa WABA com
   repasse automático do código, PIN de duas etapas, erros da Meta traduzidos em
   linguagem simples, reautorização e desconexão. Use ao mexer no módulo meta, em BM,
-  WABA, Embedded Signup, Graph API, WhatsApp Cloud API, ativação na WABA ou registro
+  WABA, login da Meta, Graph API, WhatsApp Cloud API, ativação na WABA ou registro
   de número. Não use para comprar o número no provedor (skill provedores-roteamento).
 ---
 
@@ -22,7 +22,7 @@ cliente, então em teste só existe adaptador falso.
 ## Regras (faça)
 
 - **Leia o guia antes de qualquer chamada.** Endpoints, versão da Graph API, campos,
-  permissões, fluxo do Embedded Signup, limites e códigos de erro estão em
+  permissões, fluxo de login, limites e códigos de erro estão em
   `../wabazsms-docs/guias/integracoes/meta-whatsapp.md`. Não deduza endpoint nem
   campo; se o guia não cobrir, pergunte.
 

@@ -85,7 +85,6 @@ const PADROES_GERAIS: Readonly<Record<string, string>> = {
   // Integração com a Meta (spec 007). Sem as credenciais, o recurso fica desativado (DP-11).
   META_GRAPH_VERSAO: 'v27.0',
   META_GRAPH_URL_BASE: 'https://graph.facebook.com',
-  META_EMBEDDED_SIGNUP_VERSAO: 'v4',
   META_HTTP_TEMPO_LIMITE_MS: '10000',
   META_SINCRONIZACAO_INTERVALO_MS: '21600000',
   META_SINCRONIZACAO_INTERVALO_MINIMO_MS: '60000',
@@ -346,7 +345,6 @@ export const esquemaAmbiente = z
     META_WEBHOOK_TOKEN_VERIFICACAO: z.string().min(16).optional(),
     META_GRAPH_VERSAO: z.string().regex(/^v\d{1,3}\.\d$/),
     META_GRAPH_URL_BASE: urlHttp,
-    META_EMBEDDED_SIGNUP_VERSAO: z.enum(['v4', 'v5']),
     META_HTTP_TEMPO_LIMITE_MS: inteiroPositivo,
     META_SINCRONIZACAO_INTERVALO_MS: inteiroPositivo,
     META_SINCRONIZACAO_INTERVALO_MINIMO_MS: inteiroPositivo,

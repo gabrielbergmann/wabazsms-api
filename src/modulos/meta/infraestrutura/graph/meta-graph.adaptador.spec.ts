@@ -11,6 +11,8 @@ import { MetaGraphAdaptador, type OpcoesMetaGraph } from './meta-graph.adaptador
 const TOKEN = 'TOKEN-NEGOCIO-DE-TESTE-NAO-REAL';
 const APP_ID = '111222333';
 const APP_SECRET = 'segredo-app-de-teste';
+const CONFIG_ID = '444555666';
+const URL_RETORNO = 'https://app.exemplo.com.br/integracoes/contas-meta';
 const CODIGO_OAUTH = 'CODIGO-OAUTH-DE-TESTE';
 const PIN = '482915';
 const DIGITOS_SMS = '734210';
@@ -33,6 +35,8 @@ describe('MetaGraphAdaptador (servidor HTTP falso, nunca a Meta)', () => {
     versao: VERSAO,
     appId: APP_ID,
     appSecret: APP_SECRET,
+    configId: CONFIG_ID,
+    urlRetorno: URL_RETORNO,
     timeoutMs: 300,
     ...extra,
   });
@@ -69,7 +73,7 @@ describe('MetaGraphAdaptador (servidor HTTP falso, nunca a Meta)', () => {
     adaptador = new MetaGraphAdaptador(opcoes(), registro);
   });
 
-  it('troca o código por token sem Bearer, com client_id, client_secret e code', async () => {
+  it('troca o código por token sem Bearer, com a mesma redirect_uri do login', async () => {
     servidor.rota = () => ({ status: 200, corpo: { access_token: TOKEN, token_type: 'bearer' } });
     expect(await adaptador.trocarCodigoPorToken(CODIGO_OAUTH)).toBe(TOKEN);
     const [requisicao] = servidor.recebidas;
@@ -78,6 +82,7 @@ describe('MetaGraphAdaptador (servidor HTTP falso, nunca a Meta)', () => {
     expect(Object.fromEntries(requisicao?.consulta ?? [])).toEqual({
       client_id: APP_ID,
       client_secret: APP_SECRET,
+      redirect_uri: URL_RETORNO,
       code: CODIGO_OAUTH,
     });
     expect(requisicao?.cabecalhos.authorization).toBeUndefined();
@@ -90,6 +95,142 @@ describe('MetaGraphAdaptador (servidor HTTP falso, nunca a Meta)', () => {
       },
     ]);
     semSegredosNoLog();
+  });
+
+  it('monta a URL do login sem chamar a Meta e sem o segredo do app', () => {
+    const login = new URL(adaptador.urlLogin('estado-1'));
+    expect(`${login.origin}${login.pathname}`).toBe(
+      `https://www.facebook.com/${VERSAO}/dialog/oauth`,
+    );
+    expect(Object.fromEntries(login.searchParams)).toEqual({
+      client_id: APP_ID,
+      config_id: CONFIG_ID,
+      redirect_uri: URL_RETORNO,
+      state: 'estado-1',
+      response_type: 'code',
+    });
+    expect(servidor.recebidas).toEqual([]);
+    for (const faltando of [{ appId: null }, { configId: null }]) {
+      const semDados = new MetaGraphAdaptador(opcoes(faltando), registro);
+      expect(() => semDados.urlLogin('estado-1')).toThrow('integracao com a meta desativada');
+    }
+  });
+
+  it('confere o token no debug_token: validade, vencimento e ativos por permissão', async () => {
+    const dados = {
+      app_id: APP_ID,
+      is_valid: true,
+      expires_at: 1770000000,
+      scopes: ['business_management', 'whatsapp_business_management', 'public_profile'],
+      granular_scopes: [
+        { scope: 'business_management', target_ids: ['9001', '9002'] },
+        { scope: 'whatsapp_business_management' },
+      ],
+    };
+    servidor.rota = () => ({ status: 200, corpo: { data: dados } });
+    const lido = await adaptador.inspecionarToken(TOKEN);
+    expect(lido).toMatchObject({ valido: true, expira: true });
+    expect([...lido.permissoes]).toEqual([
+      ['business_management', ['9001', '9002']],
+      ['whatsapp_business_management', null],
+      ['public_profile', null],
+    ]);
+    const [requisicao] = servidor.recebidas;
+    expect(requisicao?.caminho).toBe(`/${VERSAO}/debug_token`);
+    expect(Object.fromEntries(requisicao?.consulta ?? [])).toEqual({
+      input_token: TOKEN,
+      access_token: `${APP_ID}|${APP_SECRET}`,
+    });
+    expect(requisicao?.cabecalhos.authorization).toBeUndefined();
+
+    servidor.rota = () => ({ status: 200, corpo: { data: { ...dados, app_id: '999' } } });
+    expect((await adaptador.inspecionarToken(TOKEN)).valido).toBe(false);
+    servidor.rota = () => ({
+      status: 200,
+      corpo: { data: { app_id: APP_ID, is_valid: false, expires_at: 0 } },
+    });
+    expect(await adaptador.inspecionarToken(TOKEN)).toEqual({
+      valido: false,
+      expira: false,
+      permissoes: new Map(),
+    });
+    semSegredosNoLog();
+  });
+
+  it('target_ids em formato desconhecido vira lista vazia, nunca "todos"', async () => {
+    servidor.rota = () => ({
+      status: 200,
+      corpo: {
+        data: {
+          app_id: APP_ID,
+          is_valid: true,
+          scopes: ['business_management'],
+          granular_scopes: [{ scope: 'business_management', target_ids: 'x' }],
+        },
+      },
+    });
+    const lido = await adaptador.inspecionarToken(TOKEN);
+    expect(lido.permissoes.get('business_management')).toEqual([]);
+  });
+
+  it('troca o token pelo de longa duração', async () => {
+    servidor.rota = () => ({ status: 200, corpo: { access_token: 'TOKEN-LONGO-DE-TESTE' } });
+    expect(await adaptador.alongarToken(TOKEN)).toBe('TOKEN-LONGO-DE-TESTE');
+    expect(servidor.recebidas[0]?.caminho).toBe(`/${VERSAO}/oauth/access_token`);
+    expect(Object.fromEntries(servidor.recebidas[0]?.consulta ?? [])).toEqual({
+      grant_type: 'fb_exchange_token',
+      client_id: APP_ID,
+      client_secret: APP_SECRET,
+      fb_exchange_token: TOKEN,
+    });
+    semSegredosNoLog();
+  });
+
+  it('lista as BMs do usuário página a página', async () => {
+    servidor.rota = (requisicao) =>
+      requisicao.consulta.get('after') === 'cursor-1'
+        ? { status: 200, corpo: { data: [{ id: '9002' }], paging: { cursors: { after: 'fim' } } } }
+        : {
+            status: 200,
+            corpo: {
+              data: [{ id: '9001', name: 'Loja' }],
+              paging: { next: 'https://graph/proxima', cursors: { after: 'cursor-1' } },
+            },
+          };
+    expect(await adaptador.listarBms(TOKEN)).toEqual([
+      { id: '9001', nome: 'Loja' },
+      { id: '9002', nome: null },
+    ]);
+    expect(servidor.recebidas).toHaveLength(2);
+    expect(servidor.recebidas[0]?.caminho).toBe(`/${VERSAO}/me/businesses`);
+    expect(servidor.recebidas[0]?.consulta.get('fields')).toBe('id,name');
+    expect(servidor.recebidas[0]?.consulta.get('limit')).toBe('100');
+    conferirAutenticacao(1);
+  });
+
+  it('lista as WABAs da BM, próprias e de clientes, e para no teto de páginas', async () => {
+    servidor.rota = () => ({ status: 200, corpo: { data: [{ id: '7001', name: 'Conta' }] } });
+    const conta = {
+      id: '7001',
+      nome: 'Conta',
+      saude: null,
+      motivosSaude: [],
+      limiteMensagens: null,
+    };
+    expect(await adaptador.listarWabasDaBm(TOKEN, '9001', 'PROPRIA')).toEqual([conta]);
+    expect(await adaptador.listarWabasDaBm(TOKEN, '9001', 'CLIENTE')).toEqual([conta]);
+    expect(servidor.recebidas.map((requisicao) => requisicao.caminho)).toEqual([
+      `/${VERSAO}/9001/owned_whatsapp_business_accounts`,
+      `/${VERSAO}/9001/client_whatsapp_business_accounts`,
+    ]);
+
+    servidor.recebidas.length = 0;
+    servidor.rota = () => ({
+      status: 200,
+      corpo: { data: [], paging: { next: 'x', cursors: { after: 'mesmo' } } },
+    });
+    expect(await adaptador.listarWabasDaBm(TOKEN, '9001', 'PROPRIA')).toEqual([]);
+    expect(servidor.recebidas).toHaveLength(10);
   });
 
   it('lê a BM com fields e appsecret_proof; campos ausentes ou de outro tipo viram nulo', async () => {
@@ -139,6 +280,7 @@ describe('MetaGraphAdaptador (servidor HTTP falso, nunca a Meta)', () => {
       id: '7001',
       nome: 'WABA Loja',
       saude: 'AVAILABLE',
+      motivosSaude: [],
       limiteMensagens: 'TIER_10K',
     });
     expect(servidor.recebidas[0]?.caminho).toBe(`/${VERSAO}/7001`);
@@ -153,10 +295,55 @@ describe('MetaGraphAdaptador (servidor HTTP falso, nunca a Meta)', () => {
         id: '7001',
         nome: null,
         saude: null,
+        motivosSaude: [],
         limiteMensagens: null,
       });
     }
     semSegredosNoLog();
+  });
+
+  it('lê os motivos da saúde BLOCKED e ignora itens fora do formato (ADR-022)', async () => {
+    const erro = (error_description: unknown, resto: object = {}): object => ({
+      error_code: 999001,
+      error_description,
+      possible_solution: 'Solução fictícia.',
+      ...resto,
+    });
+    const ler = async (entities: unknown): Promise<unknown> => {
+      const health_status = { can_send_message: 'BLOCKED', entities };
+      servidor.rota = () => ({ status: 200, corpo: { id: '7001', health_status } });
+      const { saude, motivosSaude } = await adaptador.lerWaba(TOKEN, '7001');
+      expect(saude).toBe('BLOCKED');
+      return motivosSaude;
+    };
+
+    expect(
+      await ler([
+        { entity_type: 'WABA', can_send_message: 'BLOCKED', errors: [erro('Motivo um.')] },
+        { entity_type: 'APP', can_send_message: 'AVAILABLE' },
+        null,
+        { errors: [erro('Sem entidade.')] },
+        {
+          entity_type: 'BUSINESS',
+          errors: [
+            'texto',
+            erro(42),
+            erro('a'.repeat(600), { error_code: 'x', possible_solution: 7 }),
+          ],
+        },
+      ]),
+    ).toEqual([
+      {
+        entidade: 'WABA',
+        codigo: 999001,
+        descricao: 'Motivo um.',
+        solucao: 'Solução fictícia.',
+      },
+      { entidade: 'BUSINESS', codigo: null, descricao: 'a'.repeat(500), solucao: null },
+    ]);
+    expect(await ler('outro formato')).toEqual([]);
+    const muitos = Array.from({ length: 12 }, (_item, indice) => erro(`Motivo ${String(indice)}`));
+    expect(await ler([{ entity_type: 'WABA', errors: muitos }])).toHaveLength(10);
   });
 
   it('assina e cancela a assinatura dos webhooks (POST e DELETE em subscribed_apps)', async () => {

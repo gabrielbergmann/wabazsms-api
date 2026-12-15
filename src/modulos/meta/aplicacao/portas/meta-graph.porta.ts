@@ -1,3 +1,5 @@
+import type { MotivoSaude } from '../../dominio/conta-meta';
+
 export const META_GRAPH = Symbol('META_GRAPH');
 
 export interface BmGraph {
@@ -6,10 +8,26 @@ export interface BmGraph {
   limiteMensagens: string | null;
 }
 
+/** BM como aparece em `/me/businesses` ou no id marcado no login. */
+export type BmDaConta = Pick<BmGraph, 'id' | 'nome'>;
+
+/** WABA da própria BM ou de um cliente que a compartilhou com ela. */
+export type OrigemWaba = 'PROPRIA' | 'CLIENTE';
+
+/** Resposta do `debug_token`. */
+export interface TokenInspecionado {
+  /** O token vale e é do app da Cronn. */
+  valido: boolean;
+  expira: boolean;
+  /** Permissão → ids liberados; `null` quando vale para todos os ativos, atuais e futuros. */
+  permissoes: ReadonlyMap<string, readonly string[] | null>;
+}
+
 export interface WabaGraph {
   id: string;
   nome: string | null;
   saude: string | null;
+  motivosSaude: readonly MotivoSaude[];
   limiteMensagens: string | null;
 }
 
@@ -32,7 +50,14 @@ export interface NumeroGraph {
  * `FalhaMeta` (domínio), sem o texto da Meta. O token nunca sai do adaptador em log.
  */
 export interface MetaGraphPorta {
+  /** Página do Login do Facebook para Empresas; não chama a Meta. */
+  urlLogin(estado: string): string;
   trocarCodigoPorToken(codigo: string): Promise<string>;
+  inspecionarToken(token: string): Promise<TokenInspecionado>;
+  /** Token de usuário de longa duração (cerca de 60 dias). */
+  alongarToken(token: string): Promise<string>;
+  listarBms(token: string): Promise<BmDaConta[]>;
+  listarWabasDaBm(token: string, metaBmId: string, origem: OrigemWaba): Promise<WabaGraph[]>;
   lerBm(token: string, metaBmId: string): Promise<BmGraph>;
   lerWaba(token: string, metaWabaId: string): Promise<WabaGraph>;
   assinarWebhooks(token: string, metaWabaId: string): Promise<void>;

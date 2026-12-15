@@ -31,7 +31,7 @@ export interface EntradaPrepararAtivacao {
 
 /**
  * Ponto de extensão da spec 006 (RF15): chamado na transação de criação do pedido. Valida a
- * WABA, a BM, a saúde, o teto de números e o nome; grava a ativação em `AGUARDANDO_NUMERO`.
+ * WABA, a BM, a situação da conta, o teto de números e o nome; grava a ativação em `AGUARDANDO_NUMERO`.
  * Qualquer recusa desfaz o pedido inteiro, sem reserva.
  */
 @Injectable()
@@ -54,7 +54,7 @@ export class PrepararAtivacaoWabaCasoDeUso {
     if (waba === null) throw MetaErros.wabaNaoEncontrada(entrada.wabaId);
     const bm = await this.bms.buscarPorId(waba.bmId);
     if (bm?.status !== 'CONECTADA') throw MetaErros.bmExigeReautorizacao(waba.bmId);
-    const motivo = motivoWabaIndisponivel(waba);
+    const motivo = motivoWabaIndisponivel(waba.situacaoConta);
     if (motivo !== null) throw MetaErros.wabaIndisponivel(waba.id, motivo);
     if (bm.maxNumeros !== null) {
       const usados =

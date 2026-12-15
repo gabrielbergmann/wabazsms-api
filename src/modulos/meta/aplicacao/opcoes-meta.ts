@@ -5,10 +5,6 @@ export const OPCOES_META = Symbol('OPCOES_META');
 /** Configuração da integração (variáveis `META_*`). Sem credenciais, `habilitado` é falso (RF02). */
 export interface OpcoesMeta {
   habilitado: boolean;
-  appId: string | null;
-  configId: string | null;
-  graphVersao: string;
-  embeddedSignupVersao: string;
   tokenVerificacaoWebhook: string | null;
   sincronizacaoIntervaloMinimoMs: number;
   ativacaoTentativas: number;

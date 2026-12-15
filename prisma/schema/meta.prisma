@@ -1,9 +1,9 @@
-// Módulo meta (spec 007): BMs conectadas pelo Embedded Signup, WABAs, números sincronizados e
+// Módulo meta (spec 007): BMs conectadas pelo login da Meta, WABAs, números sincronizados e
 // a ativação do número do pedido na WABA. Token e PIN cifrados (AES-256-GCM, RNF04).
 // À mão na migração `meta_waba`: o CHECK das tentativas por etapa.
 
-/// BM (portfólio) conectada pela organização. Um token por BM, trocado a cada nova sessão do
-/// Embedded Signup (ADR-002).
+/// BM (portfólio) conectada pela organização. Um token por BM, trocado a cada novo login da
+/// Meta (ADR-002).
 model BmMeta {
   id                        String       @id @db.Uuid
   organizacaoId             String       @map("organizacao_id") @db.Uuid
@@ -40,6 +40,8 @@ model WabaMeta {
   metaWabaId          String            @map("meta_waba_id")
   nome                String?
   saude               String?
+  /// `MotivoSaude[]`: o que a Meta diz que falta para a conta enviar mensagens (ADR-022).
+  motivosSaude        Json              @default("[]") @map("motivos_saude")
   situacaoConta       SituacaoContaMeta @map("situacao_conta")
   limiteMensagens     String?           @map("limite_mensagens")
   ultimoAlertaTipo    String?           @map("ultimo_alerta_tipo")

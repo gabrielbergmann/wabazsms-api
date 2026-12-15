@@ -1,11 +1,15 @@
 import { createHmac } from 'node:crypto';
 import { z } from 'zod';
 import type {
+  BmDaConta,
   BmGraph,
   MetaGraphPorta,
   NumeroGraph,
+  OrigemWaba,
+  TokenInspecionado,
   WabaGraph,
 } from '../../aplicacao/portas/meta-graph.porta';
+import type { MotivoSaude } from '../../dominio/conta-meta';
 import { FalhaMeta } from '../../dominio/falha-meta';
 
 /** Recorte do logger (o `PinoLogger` atende). */
@@ -21,9 +25,21 @@ export interface OpcoesMetaGraph {
   /** `null` com a integração desativada: nenhuma chamada é feita (os casos de uso barram antes). */
   appId: string | null;
   appSecret: string | null;
+  /** Configuração "Geral" do Login do Facebook para Empresas, com token de usuário. */
+  configId: string | null;
+  /** Tela do app que recebe a volta da Meta; igual à cadastrada no app da Meta. */
+  urlRetorno: string;
   timeoutMs: number;
 }
 
+const URL_LOGIN = 'https://www.facebook.com';
+const ARESTA_WABAS: Record<OrigemWaba, string> = {
+  PROPRIA: 'owned_whatsapp_business_accounts',
+  CLIENTE: 'client_whatsapp_business_accounts',
+};
+/** Itens por página e páginas lidas por lista: 1000 itens, bem acima do que um login libera. */
+const ITENS_POR_PAGINA = 100;
+const PAGINAS_MAXIMAS = 10;
 const CAMPOS_BM = 'id,name,whatsapp_business_manager_messaging_limit';
 const CAMPOS_WABA = 'id,name,health_status,whatsapp_business_manager_messaging_limit';
 const CAMPOS_NUMERO = [
@@ -56,6 +72,42 @@ const saude = z
       : null,
   );
 
+/** Textos da Meta guardados e exibidos: tamanho e quantidade com teto. */
+const TEXTO_MOTIVO_MAXIMO = 500;
+const MOTIVOS_MAXIMOS = 10;
+
+const erroSaude = z.object({
+  error_code: z.number().int().nullable().catch(null),
+  error_description: z.string().trim().min(1),
+  possible_solution: z.string().trim().min(1).nullable().catch(null),
+});
+const entidadeSaude = z.object({
+  entity_type: z.string(),
+  errors: z.array(z.unknown()).catch([]),
+});
+const entidadesSaude = z.object({ entities: z.array(z.unknown()) });
+
+/** `health_status.entities[].errors`; item fora do formato documentado é ignorado (ADR-022). */
+function lerMotivosSaude(valor: unknown): MotivoSaude[] {
+  const lida = entidadesSaude.safeParse(valor);
+  if (!lida.success) return [];
+  const motivos = lida.data.entities.flatMap((item) => {
+    const entidade = entidadeSaude.safeParse(item);
+    if (!entidade.success) return [];
+    return entidade.data.errors.flatMap((erro) => {
+      const motivo = erroSaude.safeParse(erro);
+      if (!motivo.success) return [];
+      return {
+        entidade: entidade.data.entity_type.slice(0, TEXTO_MOTIVO_MAXIMO),
+        codigo: motivo.data.error_code,
+        descricao: motivo.data.error_description.slice(0, TEXTO_MOTIVO_MAXIMO),
+        solucao: motivo.data.possible_solution?.slice(0, TEXTO_MOTIVO_MAXIMO) ?? null,
+      };
+    });
+  });
+  return motivos.slice(0, MOTIVOS_MAXIMOS);
+}
+
 /** `throughput.level` na referência do número; texto puro também é aceito. */
 const vazao = z.unknown().transform((valor) => {
   if (typeof valor === 'string') return valor;
@@ -68,12 +120,26 @@ const vazao = z.unknown().transform((valor) => {
 });
 
 const respostaToken = z.object({ access_token: z.string().min(1) });
+/** Formato desconhecido de `target_ids` é lido como lista vazia: nunca como "todos". */
+const idsLiberados = z.array(z.string()).catch([]);
+const respostaInspecao = z.object({
+  data: z.object({
+    app_id: z.string(),
+    is_valid: z.boolean(),
+    /** Segundos desde 1970; `0` quando não vence. */
+    expires_at: z.number().optional(),
+    scopes: z.array(z.string()).default([]),
+    granular_scopes: z
+      .array(z.object({ scope: z.string(), target_ids: idsLiberados.optional() }))
+      .default([]),
+  }),
+});
 const respostaBm = z.object({
   id: z.string().min(1),
   name: textoLivre.optional(),
   whatsapp_business_manager_messaging_limit: textoLivre.optional(),
 });
-const respostaWaba = respostaBm.extend({ health_status: saude.optional() });
+const respostaWaba = respostaBm.extend({ health_status: z.unknown().optional() });
 const respostaNumero = z.object({
   id: z.string().min(1),
   display_phone_number: z.string().min(1),
@@ -87,6 +153,9 @@ const respostaNumero = z.object({
   health_status: saude.optional(),
   whatsapp_business_manager_messaging_limit: textoLivre.optional(),
 });
+const proximaPagina = z
+  .object({ next: z.string().optional(), cursors: z.object({ after: z.string() }).optional() })
+  .optional();
 const respostaNumeros = z.object({ data: z.array(respostaNumero) });
 const respostaNumeroCriado = z.object({ id: z.string().min(1) });
 const respostaSucesso = z.object({ success: z.literal(true) });
@@ -113,6 +182,20 @@ function nomeDoErro(erro: unknown): string {
   return typeof erro.name === 'string' ? erro.name : 'desconhecido';
 }
 
+function integracaoSemCredenciais(): Error {
+  return new Error('integracao com a meta desativada: chamada a graph api sem credenciais');
+}
+
+function paraWabaGraph(lida: z.infer<typeof respostaWaba>): WabaGraph {
+  return {
+    id: lida.id,
+    nome: lida.name ?? null,
+    saude: saude.parse(lida.health_status),
+    motivosSaude: lerMotivosSaude(lida.health_status),
+    limiteMensagens: lida.whatsapp_business_manager_messaging_limit ?? null,
+  };
+}
+
 interface Requisicao<T> {
   operacao: string;
   metodo: 'GET' | 'POST' | 'DELETE';
@@ -136,16 +219,89 @@ export class MetaGraphAdaptador implements MetaGraphPorta {
     private readonly registro: RegistroMetaGraph,
   ) {}
 
+  urlLogin(estado: string): string {
+    const { appId, configId } = this.opcoes;
+    if (appId === null || configId === null) throw integracaoSemCredenciais();
+    const url = new URL(`${URL_LOGIN}/${this.opcoes.versao}/dialog/oauth`);
+    url.searchParams.set('client_id', appId);
+    url.searchParams.set('config_id', configId);
+    url.searchParams.set('redirect_uri', this.opcoes.urlRetorno);
+    url.searchParams.set('state', estado);
+    url.searchParams.set('response_type', 'code');
+    return url.toString();
+  }
+
   async trocarCodigoPorToken(codigo: string): Promise<string> {
     const { appId, appSecret } = this.credenciais();
     const lida = await this.requisitar({
       operacao: 'trocarCodigoPorToken',
       metodo: 'GET',
       caminho: 'oauth/access_token',
-      consulta: { client_id: appId, client_secret: appSecret, code: codigo },
+      consulta: {
+        client_id: appId,
+        client_secret: appSecret,
+        redirect_uri: this.opcoes.urlRetorno,
+        code: codigo,
+      },
       esquema: respostaToken,
     });
     return lida.access_token;
+  }
+
+  async inspecionarToken(token: string): Promise<TokenInspecionado> {
+    const { appId, appSecret } = this.credenciais();
+    const { data } = await this.requisitar({
+      operacao: 'inspecionarToken',
+      metodo: 'GET',
+      caminho: 'debug_token',
+      consulta: { input_token: token, access_token: `${appId}|${appSecret}` },
+      esquema: respostaInspecao,
+    });
+    const alvos = new Map(data.granular_scopes.map((item) => [item.scope, item.target_ids]));
+    return {
+      valido: data.is_valid && data.app_id === appId,
+      expira: data.expires_at !== 0,
+      permissoes: new Map(data.scopes.map((nome) => [nome, alvos.get(nome) ?? null])),
+    };
+  }
+
+  async alongarToken(token: string): Promise<string> {
+    const { appId, appSecret } = this.credenciais();
+    const lida = await this.requisitar({
+      operacao: 'alongarToken',
+      metodo: 'GET',
+      caminho: 'oauth/access_token',
+      consulta: {
+        grant_type: 'fb_exchange_token',
+        client_id: appId,
+        client_secret: appSecret,
+        fb_exchange_token: token,
+      },
+      esquema: respostaToken,
+    });
+    return lida.access_token;
+  }
+
+  async listarBms(token: string): Promise<BmDaConta[]> {
+    const lidas = await this.listarTudo({
+      operacao: 'listarBms',
+      caminho: 'me/businesses',
+      token,
+      campos: 'id,name',
+      item: respostaBm,
+    });
+    return lidas.map((bm) => ({ id: bm.id, nome: bm.name ?? null }));
+  }
+
+  async listarWabasDaBm(token: string, metaBmId: string, origem: OrigemWaba): Promise<WabaGraph[]> {
+    const lidas = await this.listarTudo({
+      operacao: 'listarWabasDaBm',
+      caminho: `${encodeURIComponent(metaBmId)}/${ARESTA_WABAS[origem]}`,
+      token,
+      campos: CAMPOS_WABA,
+      item: respostaWaba,
+    });
+    return lidas.map(paraWabaGraph);
   }
 
   async lerBm(token: string, metaBmId: string): Promise<BmGraph> {
@@ -173,12 +329,7 @@ export class MetaGraphAdaptador implements MetaGraphPorta {
       consulta: { fields: CAMPOS_WABA },
       esquema: respostaWaba,
     });
-    return {
-      id: lida.id,
-      nome: lida.name ?? null,
-      saude: lida.health_status ?? null,
-      limiteMensagens: lida.whatsapp_business_manager_messaging_limit ?? null,
-    };
+    return paraWabaGraph(lida);
   }
 
   async assinarWebhooks(token: string, metaWabaId: string): Promise<void> {
@@ -276,10 +427,41 @@ export class MetaGraphAdaptador implements MetaGraphPorta {
     });
   }
 
+  /** Lê uma lista inteira da Graph API, página a página (`paging.cursors.after`). */
+  private async listarTudo<T>(lista: {
+    operacao: string;
+    caminho: string;
+    token: string;
+    campos: string;
+    item: z.ZodType<T>;
+  }): Promise<T[]> {
+    const esquema = z.object({ data: z.array(lista.item), paging: proximaPagina });
+    const itens: T[] = [];
+    let depois: string | undefined;
+    for (let pagina = 0; pagina < PAGINAS_MAXIMAS; pagina += 1) {
+      const lida = await this.requisitar({
+        operacao: lista.operacao,
+        metodo: 'GET',
+        caminho: lista.caminho,
+        token: lista.token,
+        consulta: {
+          fields: lista.campos,
+          limit: String(ITENS_POR_PAGINA),
+          ...(depois === undefined ? {} : { after: depois }),
+        },
+        esquema,
+      });
+      itens.push(...lida.data);
+      depois = lida.paging?.next === undefined ? undefined : lida.paging.cursors?.after;
+      if (depois === undefined) break;
+    }
+    return itens;
+  }
+
   private credenciais(): { appId: string; appSecret: string } {
     const { appId, appSecret } = this.opcoes;
     if (appId === null || appSecret === null) {
-      throw new Error('integracao com a meta desativada: chamada a graph api sem credenciais');
+      throw integracaoSemCredenciais();
     }
     return { appId, appSecret };
   }

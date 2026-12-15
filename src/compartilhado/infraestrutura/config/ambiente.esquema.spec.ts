@@ -259,7 +259,6 @@ describe('validarAmbiente', () => {
     expect(local.META_APP_ID).toBeUndefined();
     expect(local.META_GRAPH_VERSAO).toBe('v27.0');
     expect(local.META_GRAPH_URL_BASE).toBe('https://graph.facebook.com');
-    expect(local.META_EMBEDDED_SIGNUP_VERSAO).toBe('v4');
     expect(local.META_HTTP_TEMPO_LIMITE_MS).toBe(10000);
     expect(local.META_SINCRONIZACAO_INTERVALO_MS).toBe(21600000);
     expect(local.META_ATIVACAO_TENTATIVAS).toBe(5);
@@ -287,9 +286,6 @@ describe('validarAmbiente', () => {
   it('spec 007: formato das variaveis da Meta e https em producao', () => {
     expect(nomesComErro({ META_APP_ID: 'abc' })).toContain('META_APP_ID');
     expect(nomesComErro({ META_GRAPH_VERSAO: '27' })).toEqual(['META_GRAPH_VERSAO']);
-    expect(nomesComErro({ META_EMBEDDED_SIGNUP_VERSAO: 'v3' })).toEqual([
-      'META_EMBEDDED_SIGNUP_VERSAO',
-    ]);
     expect(nomesComErro({ META_WEBHOOK_TOKEN_VERIFICACAO: 'curto' })).toEqual([
       'META_WEBHOOK_TOKEN_VERIFICACAO',
     ]);

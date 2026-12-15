@@ -5,6 +5,7 @@ import type {
 } from '../../dominio/ativacao-waba.entidade';
 import {
   type BmMeta,
+  type MotivoSaude,
   motivoWabaIndisponivel,
   type SituacaoContaMeta,
   type StatusBmMeta,
@@ -31,6 +32,7 @@ export interface WabaVisao {
   metaWabaId: string;
   nome: string | null;
   saude: string | null;
+  motivosSaude: readonly MotivoSaude[];
   situacaoConta: SituacaoContaMeta;
   limiteMensagens: string | null;
   ultimoAlertaTipo: string | null;
@@ -78,9 +80,9 @@ export function bmVisao(bm: BmMeta): BmVisao {
   };
 }
 
-/** WABA com a disponibilidade para ativação (BM conectada e conta sem bloqueio). */
+/** WABA com a disponibilidade para ativação (BM conectada e conta sem restrição). */
 export function wabaVisao(waba: WabaMeta, statusBm: StatusBmMeta): WabaVisao {
-  const motivoConta = motivoWabaIndisponivel(waba);
+  const motivoConta = motivoWabaIndisponivel(waba.situacaoConta);
   const motivo =
     statusBm === 'EXIGE_REAUTORIZACAO' ? 'a BM precisa ser reconectada à Meta' : motivoConta;
   return {
@@ -89,6 +91,7 @@ export function wabaVisao(waba: WabaMeta, statusBm: StatusBmMeta): WabaVisao {
     metaWabaId: waba.metaWabaId,
     nome: waba.nome,
     saude: waba.saude,
+    motivosSaude: waba.motivosSaude,
     situacaoConta: waba.situacaoConta,
     limiteMensagens: waba.limiteMensagens,
     ultimoAlertaTipo: waba.ultimoAlertaTipo,

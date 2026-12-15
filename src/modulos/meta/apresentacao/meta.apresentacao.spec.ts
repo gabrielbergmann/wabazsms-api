@@ -12,7 +12,7 @@ import { MetaControlador } from './meta.controlador';
 import {
   ativacaoEsquema,
   bmDetalheEsquema,
-  conectarBmEsquema,
+  conectarBmsEsquema,
   conexaoMetaEsquema,
   idRecursoEsquema,
   listaNumerosEsquema,
@@ -66,7 +66,10 @@ const WABA: WabaVisao = {
   bmId: BM_ID,
   metaWabaId: '7001',
   nome: 'WABA Loja',
-  saude: 'AVAILABLE',
+  saude: 'BLOCKED',
+  motivosSaude: [
+    { entidade: 'WABA', codigo: 1, descricao: 'Motivo fictício.', solucao: 'Solução fictícia.' },
+  ],
   situacaoConta: 'NORMAL',
   limiteMensagens: 'TIER_1K',
   ultimoAlertaTipo: null,
@@ -137,16 +140,18 @@ function como(valor: unknown): never {
   return valor as never;
 }
 
+const URL_LOGIN = 'https://www.facebook.com/v27.0/dialog/oauth?state=e';
+
 function montarCasos() {
   return {
     obterConfiguracao: casoDeUsoSincrono({
       habilitado: true,
-      appId: '111222333',
-      configId: '444',
-      graphVersao: 'v21.0',
-      embeddedSignupVersao: 'v3',
     }),
-    conectarBm: casoDeUso({ bm: BM, waba: WABA, reautorizada: false }),
+    iniciarConexao: casoDeUso({ url: URL_LOGIN }),
+    conectarBms: casoDeUso({
+      conexoes: [{ bm: BM, wabas: [WABA], reautorizada: false, contasLidas: true }],
+      contasIgnoradas: 2,
+    }),
     listarBms: casoDeUso([BM]),
     obterBm: casoDeUso({ ...BM, wabas: [WABA] }),
     solicitarSincronizacao: casoDeUso({ sincronizacaoSolicitadaEm: D2 }),
@@ -163,7 +168,8 @@ type Casos = ReturnType<typeof montarCasos>;
 function controlador(casos: Casos): MetaControlador {
   return new MetaControlador(
     como(casos.obterConfiguracao),
-    como(casos.conectarBm),
+    como(casos.iniciarConexao),
+    como(casos.conectarBms),
     como(casos.listarBms),
     como(casos.obterBm),
     como(casos.solicitarSincronizacao),
@@ -190,41 +196,36 @@ describe('MetaControlador', () => {
     casos = montarCasos();
   });
 
-  it('configuração: ids públicos do app, sem organização ativa', () => {
-    expect(controlador(casos).configuracao()).toEqual({
-      habilitado: true,
-      appId: '111222333',
-      configId: '444',
-      graphVersao: 'v21.0',
-      embeddedSignupVersao: 'v3',
+  it('configuração: só se está ativa, sem organização ativa', () => {
+    expect(controlador(casos).configuracao()).toEqual({ habilitado: true });
+  });
+
+  it('inicia o login para o usuário e a organização ativa', async () => {
+    expect(await controlador(casos).iniciar(USUARIO)).toEqual({ url: URL_LOGIN });
+    expect(casos.iniciarConexao.executar).toHaveBeenCalledWith({
+      organizacaoId: ORGANIZACAO_ID,
+      usuarioId: USUARIO_ID,
     });
   });
 
-  it('conecta a BM com organização ativa, ip e rastreio; datas viram ISO', async () => {
+  it('conecta as BMs com organização ativa, ip e rastreio; datas viram ISO', async () => {
     const resposta = await controlador(casos).conectar(
-      { codigo: 'codigo-oauth', metaBmId: '9001', metaWabaId: '7001' },
+      { codigo: 'codigo-oauth', estado: 'estado-1' },
       USUARIO,
     );
-    expect(casos.conectarBm.executar).toHaveBeenCalledWith({
+    expect(casos.conectarBms.executar).toHaveBeenCalledWith({
       organizacaoId: ORGANIZACAO_ID,
       usuarioId: USUARIO_ID,
       codigo: 'codigo-oauth',
-      metaBmId: '9001',
-      metaWabaId: '7001',
-      metaNumeroTelefoneId: null,
+      estado: 'estado-1',
       ip: '203.0.113.7',
       rastreio: 'req-1',
     });
-    expect(resposta).toEqual({ bm: BM_ISO, waba: WABA_ISO, reautorizada: false });
+    expect(resposta).toEqual({
+      conexoes: [{ bm: BM_ISO, wabas: [WABA_ISO], reautorizada: false, contasLidas: true }],
+      contasIgnoradas: 2,
+    });
     expect(conexaoMetaEsquema.safeParse(resposta).success).toBe(true);
-
-    await controlador(casos).conectar(
-      { codigo: 'c', metaBmId: '9001', metaWabaId: '7001', metaNumeroTelefoneId: '5001' },
-      USUARIO,
-    );
-    expect(casos.conectarBm.executar).toHaveBeenLastCalledWith(
-      expect.objectContaining({ metaNumeroTelefoneId: '5001' }),
-    );
   });
 
   it('lista e obtém BMs, pede sincronização e desconecta pela organização ativa', async () => {
@@ -327,7 +328,8 @@ describe('MetaControlador', () => {
     const meta = controlador(casos);
     const id = { id: BM_ID };
     const chamadas: (() => Promise<unknown>)[] = [
-      () => meta.conectar({ codigo: 'c', metaBmId: '1', metaWabaId: '2' }, SEM_ORGANIZACAO),
+      () => meta.iniciar(SEM_ORGANIZACAO),
+      () => meta.conectar({ codigo: 'c', estado: 'e' }, SEM_ORGANIZACAO),
       () => meta.listarBmsDaOrganizacao(SEM_ORGANIZACAO),
       () => meta.obterBmDaOrganizacao(id, SEM_ORGANIZACAO),
       () => meta.sincronizar(id, SEM_ORGANIZACAO),
@@ -514,28 +516,19 @@ describe('mapeadores', () => {
 });
 
 describe('esquemas da apresentação', () => {
-  it('conexão: entrada estrita, ids só com dígitos, número opcional', () => {
-    const valida = { codigo: 'abc', metaBmId: '9001', metaWabaId: '7001' };
-    expect(conectarBmEsquema.safeParse(valida).success).toBe(true);
-    expect(conectarBmEsquema.safeParse({ ...valida, metaNumeroTelefoneId: '5001' }).success).toBe(
-      true,
-    );
+  it('conexão: entrada estrita, com código e state', () => {
+    const valida = { codigo: 'abc', estado: 'xyz' };
+    expect(conectarBmsEsquema.safeParse(valida).success).toBe(true);
     for (const invalida of [
-      { ...valida, extra: 1 },
+      { ...valida, metaBmId: '9001' },
       { ...valida, codigo: '' },
-      { ...valida, codigo: 'x'.repeat(2049) },
-      { ...valida, metaBmId: 'abc' },
-      { ...valida, metaBmId: '12a' },
-      { ...valida, metaBmId: '' },
-      { ...valida, metaWabaId: '1'.repeat(33) },
-      { ...valida, metaNumeroTelefoneId: '-1' },
-      { metaBmId: '9001', metaWabaId: '7001' },
+      { ...valida, codigo: 'x'.repeat(4097) },
+      { ...valida, estado: '' },
+      { ...valida, estado: 'x'.repeat(129) },
+      { codigo: 'abc' },
     ]) {
-      expect(conectarBmEsquema.safeParse(invalida).success).toBe(false);
+      expect(conectarBmsEsquema.safeParse(invalida).success).toBe(false);
     }
-    expect(
-      conectarBmEsquema.safeParse({ ...valida, metaBmId: 'x' }).error?.issues[0]?.message,
-    ).toBe('Use só os dígitos do id da Meta.');
   });
 
   it('id do recurso é UUID', () => {

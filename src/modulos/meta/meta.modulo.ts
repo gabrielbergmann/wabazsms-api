@@ -7,8 +7,9 @@ import { NotificacoesModulo } from '../notificacoes/notificacoes.modulo';
 import { PedidosModulo } from '../pedidos/pedidos.modulo';
 import { AgendarSincronizacoesCasoDeUso } from './aplicacao/casos-de-uso/agendar-sincronizacoes.caso-de-uso';
 import { AvancarAtivacaoWabaCasoDeUso } from './aplicacao/casos-de-uso/avancar-ativacao-waba.caso-de-uso';
-import { ConectarBmCasoDeUso } from './aplicacao/casos-de-uso/conectar-bm.caso-de-uso';
+import { ConectarBmsCasoDeUso } from './aplicacao/casos-de-uso/conectar-bms.caso-de-uso';
 import { DesconectarBmCasoDeUso } from './aplicacao/casos-de-uso/desconectar-bm.caso-de-uso';
+import { IniciarConexaoMetaCasoDeUso } from './aplicacao/casos-de-uso/iniciar-conexao-meta.caso-de-uso';
 import { ListarAtivacoesWabaCasoDeUso } from './aplicacao/casos-de-uso/listar-ativacoes-waba.caso-de-uso';
 import { ListarBmsCasoDeUso } from './aplicacao/casos-de-uso/listar-bms.caso-de-uso';
 import { ListarNumerosWabaCasoDeUso } from './aplicacao/casos-de-uso/listar-numeros-waba.caso-de-uso';
@@ -35,6 +36,7 @@ import { META_GRAPH, type MetaGraphPorta } from './aplicacao/portas/meta-graph.p
 import { NOTIFICADOR_META } from './aplicacao/portas/notificador-meta.porta';
 import { NUMERO_WABA_REPOSITORIO } from './aplicacao/portas/numero-waba.repositorio';
 import { PEDIDOS_CONSULTA } from './aplicacao/portas/pedidos-consulta.porta';
+import { TENTATIVA_CONEXAO_META } from './aplicacao/portas/tentativa-conexao-meta.porta';
 import { WABA_META_REPOSITORIO } from './aplicacao/portas/waba-meta.repositorio';
 import {
   ASSINATURA_WEBHOOK_META,
@@ -65,6 +67,7 @@ import { BmMetaRepositorioPrisma } from './infraestrutura/persistencia/bm-meta.r
 import { NumeroWabaRepositorioPrisma } from './infraestrutura/persistencia/numero-waba.repositorio.prisma';
 import { WabaMetaRepositorioPrisma } from './infraestrutura/persistencia/waba-meta.repositorio.prisma';
 import { DeduplicadorWebhookMetaRedis } from './infraestrutura/redis/deduplicador-webhook-meta.redis';
+import { TentativaConexaoMetaRedis } from './infraestrutura/redis/tentativa-conexao-meta.redis';
 import { AssinaturaWebhookMetaCripto } from './infraestrutura/seguranca/assinatura-webhook-meta.cripto';
 import { GeradorPinCripto } from './infraestrutura/seguranca/gerador-pin.cripto';
 
@@ -80,18 +83,12 @@ function opcional(valor: string | undefined): string | null {
 
 /** As três credenciais vêm todas ou nenhuma (validação do ambiente); sem elas, desativado. */
 export function opcoesMeta(config: Config): OpcoesMeta {
-  const appId = opcional(config.get('META_APP_ID', { infer: true }));
-  const configId = opcional(config.get('META_CONFIG_ID', { infer: true }));
   const habilitado =
-    appId !== null &&
-    configId !== null &&
+    opcional(config.get('META_APP_ID', { infer: true })) !== null &&
+    opcional(config.get('META_CONFIG_ID', { infer: true })) !== null &&
     opcional(config.get('META_APP_SECRET', { infer: true })) !== null;
   return {
     habilitado,
-    appId,
-    configId,
-    graphVersao: config.get('META_GRAPH_VERSAO', { infer: true }),
-    embeddedSignupVersao: config.get('META_EMBEDDED_SIGNUP_VERSAO', { infer: true }),
     tokenVerificacaoWebhook: opcional(
       config.get('META_WEBHOOK_TOKEN_VERIFICACAO', { infer: true }),
     ),
@@ -110,6 +107,9 @@ function opcoesFilas(config: Config): OpcoesFilasMeta {
   };
 }
 
+/** Tela do app que recebe a volta do login da Meta (spec 006 do app). */
+const CAMINHO_RETORNO_META = '/integracoes/contas-meta';
+
 function metaGraph(config: Config, logger: PinoLogger): MetaGraphPorta {
   logger.setContext(MetaGraphAdaptador.name);
   return new MetaGraphAdaptador(
@@ -118,6 +118,8 @@ function metaGraph(config: Config, logger: PinoLogger): MetaGraphPorta {
       versao: config.get('META_GRAPH_VERSAO', { infer: true }),
       appId: opcional(config.get('META_APP_ID', { infer: true })),
       appSecret: opcional(config.get('META_APP_SECRET', { infer: true })),
+      configId: opcional(config.get('META_CONFIG_ID', { infer: true })),
+      urlRetorno: new URL(CAMINHO_RETORNO_META, config.get('APP_URL', { infer: true })).toString(),
       timeoutMs: config.get('META_HTTP_TEMPO_LIMITE_MS', { infer: true }),
     },
     logger,
@@ -125,7 +127,7 @@ function metaGraph(config: Config, logger: PinoLogger): MetaGraphPorta {
 }
 
 /**
- * Integração com a Meta (spec 007): BMs pelo Embedded Signup, WABAs, números, webhook e a
+ * Integração com a Meta (spec 007): BMs pelo login da Meta, WABAs, números, webhook e a
  * ativação do número comprado na WABA. Exporta `PrepararAtivacaoWaba` para a 006, que a chama
  * na criação do pedido; lê o pedido pelo caso de uso da 006 (por isso o `forwardRef`).
  */
@@ -157,10 +159,12 @@ function metaGraph(config: Config, logger: PinoLogger): MetaGraphPorta {
     { provide: ATIVACAO_WABA_REPOSITORIO, useClass: AtivacaoWabaRepositorioPrisma },
     { provide: AGENDADOR_META, useClass: AgendadorMetaBullmq },
     { provide: DEDUPLICADOR_WEBHOOK_META, useClass: DeduplicadorWebhookMetaRedis },
+    { provide: TENTATIVA_CONEXAO_META, useClass: TentativaConexaoMetaRedis },
     { provide: NOTIFICADOR_META, useClass: NotificadorMetaAdaptador },
     { provide: PEDIDOS_CONSULTA, useClass: PedidosConsultaAdaptador },
     ObterConfiguracaoMetaCasoDeUso,
-    ConectarBmCasoDeUso,
+    IniciarConexaoMetaCasoDeUso,
+    ConectarBmsCasoDeUso,
     ListarBmsCasoDeUso,
     ObterBmCasoDeUso,
     ListarWabasCasoDeUso,

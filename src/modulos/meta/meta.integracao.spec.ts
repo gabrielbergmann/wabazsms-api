@@ -69,9 +69,11 @@ import {
   SaldoProvedoresProcessador,
 } from '../provedores/infraestrutura/filas/provedores.processadores';
 import {
-  ConectarBmCasoDeUso,
-  type ResultadoConexaoBm,
-} from './aplicacao/casos-de-uso/conectar-bm.caso-de-uso';
+  type BmConectada,
+  ConectarBmsCasoDeUso,
+} from './aplicacao/casos-de-uso/conectar-bms.caso-de-uso';
+import { IniciarConexaoMetaCasoDeUso } from './aplicacao/casos-de-uso/iniciar-conexao-meta.caso-de-uso';
+import { ListarWabasCasoDeUso } from './aplicacao/casos-de-uso/listar-wabas.caso-de-uso';
 import { SincronizarBmCasoDeUso } from './aplicacao/casos-de-uso/sincronizar-bm.caso-de-uso';
 import { contextoPin, contextoToken } from './aplicacao/casos-de-uso/visoes-meta';
 import { OPCOES_META, type OpcoesMeta } from './aplicacao/opcoes-meta';
@@ -105,6 +107,7 @@ const APP_SECRET = 'segredo-do-app-meta-de-teste-nao-real';
 const CONFIG_ID = '9876543210987';
 const TOKEN_VERIFICACAO = 'token-verificacao-webhook-teste-16+';
 const GRAPH_VERSAO = 'v27.0';
+const URL_RETORNO = 'http://localhost:5173/integracoes/contas-meta';
 
 const META_BM = '1234567890';
 const META_WABA = '108374920556231';
@@ -125,10 +128,6 @@ const provaDo = (token: string): string =>
  */
 const OPCOES_META_TESTE: OpcoesMeta = {
   habilitado: true,
-  appId: APP_ID,
-  configId: CONFIG_ID,
-  graphVersao: GRAPH_VERSAO,
-  embeddedSignupVersao: 'v4',
   tokenVerificacaoWebhook: TOKEN_VERIFICACAO,
   sincronizacaoIntervaloMinimoMs: 60_000,
   ativacaoTentativas: 5,
@@ -249,6 +248,8 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
               versao: GRAPH_VERSAO,
               appId: APP_ID,
               appSecret: APP_SECRET,
+              configId: CONFIG_ID,
+              urlRetorno: URL_RETORNO,
               timeoutMs: 2000,
             },
             registroGraph,
@@ -302,6 +303,7 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     const chaves = [
       ...(await redis.keys('limite:*')),
       ...(await redis.keys('meta-webhook:*')),
+      ...(await redis.keys('meta-conexao:*')),
       ...(await redis.keys('provedores:*')),
       ...(await redis.keys('simulado:*')),
     ];
@@ -419,9 +421,12 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
   // ---------------------------------------------------------------------------------------
   // Graph API falsa
 
-  /** Troca do `code`, leitura e assinatura de webhooks da WABA (conexão, RF03). */
+  /** Troca do `code`, leitura e assinatura de webhooks da WABA (RF03a, RF07). */
   function responderConexao(metaWabaId: string, saude = 'AVAILABLE'): void {
     graph.responder('GET /oauth/access_token', (requisicao) => {
+      // Segunda chamada do login: o token de longa duração.
+      const curto = requisicao.consulta.get('fb_exchange_token');
+      if (curto !== null) return { corpo: { access_token: curto } };
       const codigo = requisicao.consulta.get('code') ?? '';
       if (codigo === 'codigo-vencido') {
         return {
@@ -431,16 +436,69 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
       }
       return { corpo: { access_token: tokenDo(codigo), token_type: 'bearer' } };
     });
-    graph.responder(`GET /${metaWabaId}`, {
-      corpo: {
-        id: metaWabaId,
-        name: 'Atlas · Atendimento',
-        health_status: { can_send_message: saude },
-        whatsapp_business_manager_messaging_limit: 'TIER_2K',
-      },
-    });
+    graph.responder(`GET /${metaWabaId}`, { corpo: contaGraph(metaWabaId, saude) });
     graph.responder(`POST /${metaWabaId}/subscribed_apps`, { corpo: { success: true } });
     graph.responder(`DELETE /${metaWabaId}/subscribed_apps`, { corpo: { success: true } });
+    saudes.set(metaWabaId, saude);
+  }
+
+  const saudes = new Map<string, string>();
+
+  function contaGraph(metaWabaId: string, saude: string): Record<string, unknown> {
+    return {
+      id: metaWabaId,
+      name: 'Atlas · Atendimento',
+      health_status: {
+        can_send_message: saude,
+        entities: [
+          {
+            entity_type: 'WABA',
+            can_send_message: saude,
+            ...(saude === 'BLOCKED'
+              ? {
+                  errors: [
+                    {
+                      error_code: 999001,
+                      error_description: 'Motivo fictício.',
+                      possible_solution: 'Solução fictícia.',
+                    },
+                  ],
+                }
+              : {}),
+          },
+        ],
+      },
+      whatsapp_business_manager_messaging_limit: 'TIER_2K',
+    };
+  }
+
+  /** O que a pessoa marcou na tela da Meta: BMs, WABAs e de quem é cada WABA. */
+  function marcarNaMeta(contasPorBm: Record<string, string[]>, contasDeFora: string[] = []): void {
+    graph.responder('GET /debug_token', {
+      corpo: {
+        data: {
+          app_id: APP_ID,
+          is_valid: true,
+          expires_at: 1800000000,
+          scopes: ['business_management', 'whatsapp_business_management'],
+          granular_scopes: [
+            { scope: 'business_management', target_ids: Object.keys(contasPorBm) },
+            {
+              scope: 'whatsapp_business_management',
+              target_ids: [...Object.values(contasPorBm).flat(), ...contasDeFora],
+            },
+          ],
+        },
+      },
+    });
+    for (const [metaBmId, contas] of Object.entries(contasPorBm)) {
+      graph.responder(`GET /${metaBmId}/owned_whatsapp_business_accounts`, {
+        corpo: { data: contas.map((id) => contaGraph(id, saudes.get(id) ?? 'AVAILABLE')) },
+      });
+      graph.responder(`GET /${metaBmId}/client_whatsapp_business_accounts`, {
+        corpo: { data: [] },
+      });
+    }
   }
 
   /** BM e números da WABA para a sincronização (RF07). */
@@ -466,29 +524,40 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
   // ---------------------------------------------------------------------------------------
   // Meta, pedidos e filas
 
-  function conectarPelaApi(
-    conta: Conta,
-    codigo: string,
-    metaBmId = META_BM,
-    metaWabaId = META_WABA,
-  ): Promise<Response> {
-    return conta.agente.post('/v1/meta/conexoes').send({ codigo, metaBmId, metaWabaId });
+  /** Começa o login pela API e devolve o `state` que está na URL. */
+  async function iniciarPelaApi(conta: Conta): Promise<string> {
+    const inicio = await conta.agente.post('/v1/meta/conexoes/inicio').send();
+    expect(inicio.status).toBe(201);
+    return new URL(texto(corpo(inicio)['url'])).searchParams.get('state') ?? '';
   }
 
-  function conectarDireto(
+  async function conectarPelaApi(
+    conta: Conta,
+    codigo: string,
+    contasPorBm: Record<string, string[]> = { [META_BM]: [META_WABA] },
+  ): Promise<Response> {
+    marcarNaMeta(contasPorBm);
+    const estado = await iniciarPelaApi(conta);
+    return conta.agente.post('/v1/meta/conexoes').send({ codigo, estado });
+  }
+
+  async function conectarDireto(
     organizacao: Organizacao,
     codigo: string,
     metaBmId: string,
     metaWabaId: string,
-  ): Promise<ResultadoConexaoBm> {
-    return caso(ConectarBmCasoDeUso).executar({
-      organizacaoId: organizacao.organizacaoId,
-      usuarioId: organizacao.usuarioId,
+  ): Promise<BmConectada> {
+    marcarNaMeta({ [metaBmId]: [metaWabaId] });
+    const ator = { organizacaoId: organizacao.organizacaoId, usuarioId: organizacao.usuarioId };
+    const { url } = await caso(IniciarConexaoMetaCasoDeUso).executar(ator);
+    const resultado = await caso(ConectarBmsCasoDeUso).executar({
+      ...ator,
       codigo,
-      metaBmId,
-      metaWabaId,
-      metaNumeroTelefoneId: null,
+      estado: new URL(url).searchParams.get('state') ?? '',
     });
+    const [conexao] = resultado.conexoes;
+    if (conexao === undefined) throw new Error('nenhuma BM conectada');
+    return conexao;
   }
 
   /** Simulado ativo com oferta em cache e preço do Bronze (spec 005 e 006). */
@@ -620,13 +689,15 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
 
     const configuracao = await admin.agente.get('/v1/meta/configuracao');
     expect(configuracao.status).toBe(200);
-    expect(corpo(configuracao)).toEqual({
-      habilitado: true,
-      appId: APP_ID,
-      configId: CONFIG_ID,
-      graphVersao: GRAPH_VERSAO,
-      embeddedSignupVersao: 'v4',
-    });
+    expect(corpo(configuracao)).toEqual({ habilitado: true });
+
+    // RF04: `state` que a API não criou.
+    const semInicio = await admin.agente
+      .post('/v1/meta/conexoes')
+      .send({ codigo: 'codigo-1', estado: 'inventado' });
+    expect(semInicio.status).toBe(422);
+    expect(corpo(semInicio)).toMatchObject({ codigo: 'META_CONEXAO_EXPIRADA' });
+    expect(graph.servidor.recebidas).toHaveLength(0);
 
     // RF04: a Meta recusa a troca do code: 422 e nada gravado.
     const recusada = await conectarPelaApi(admin, 'codigo-vencido');
@@ -634,29 +705,38 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     expect(corpo(recusada)).toMatchObject({ codigo: 'META_CODIGO_INVALIDO' });
     expect(await prisma.bmMeta.count()).toBe(0);
     expect(await prisma.wabaMeta.count()).toBe(0);
-    expect(graph.chamadas(`POST /${META_WABA}/subscribed_apps`)).toHaveLength(0);
 
-    // RF03: troca o code, lê a WABA, assina os webhooks, grava BM e WABA e enfileira a sync.
+    // RF03a: troca o code, lê as BMs e WABAs marcadas, grava e enfileira a sincronização.
     const primeiroToken = tokenDo('codigo-1');
     const conexao = await conectarPelaApi(admin, 'codigo-1');
     expect(conexao.status).toBe(201);
     const resposta = corpo(conexao);
-    expect(resposta['reautorizada']).toBe(false);
-    expect(objeto(resposta['bm'])).toMatchObject({ metaBmId: META_BM, status: 'CONECTADA' });
-    expect(objeto(resposta['waba'])).toMatchObject({
-      metaWabaId: META_WABA,
-      saude: 'AVAILABLE',
-      situacaoConta: 'NORMAL',
-      limiteMensagens: 'TIER_2K',
-      disponivelParaAtivacao: true,
+    expect(resposta).toMatchObject({
+      contasIgnoradas: 0,
+      conexoes: [
+        {
+          reautorizada: false,
+          contasLidas: true,
+          bm: { metaBmId: META_BM, status: 'CONECTADA' },
+          wabas: [
+            {
+              metaWabaId: META_WABA,
+              saude: 'AVAILABLE',
+              situacaoConta: 'NORMAL',
+              limiteMensagens: 'TIER_2K',
+              disponivelParaAtivacao: true,
+            },
+          ],
+        },
+      ],
     });
-    const troca = graph.chamadas('GET /oauth/access_token').at(-1);
+    const troca = graph.chamadas('GET /oauth/access_token').at(-2);
     expect(troca?.consulta.get('client_id')).toBe(APP_ID);
+    expect(troca?.consulta.get('redirect_uri')).toBe(URL_RETORNO);
     expect(troca?.consulta.get('code')).toBe('codigo-1');
-    const assinatura = graph.chamadas(`POST /${META_WABA}/subscribed_apps`);
-    expect(assinatura).toHaveLength(1);
-    expect(assinatura[0]?.cabecalhos.authorization).toBe(`Bearer ${primeiroToken}`);
-    expect(assinatura[0]?.consulta.get('appsecret_proof')).toBe(provaDo(primeiroToken));
+    const [leitura] = graph.chamadas(`GET /${META_BM}/owned_whatsapp_business_accounts`);
+    expect(leitura?.cabecalhos.authorization).toBe(`Bearer ${primeiroToken}`);
+    expect(leitura?.consulta.get('appsecret_proof')).toBe(provaDo(primeiroToken));
 
     const bm = await prisma.bmMeta.findFirstOrThrow({
       where: { organizacaoId: admin.organizacaoId },
@@ -669,10 +749,10 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     );
     const waba = await wabaDe(admin.organizacaoId, META_WABA);
     expect(waba.bmId).toBe(bm.id);
-    expect(waba.webhooksAssinadosEm).not.toBeNull();
+    expect(waba.webhooksAssinadosEm).toBeNull();
     expect(await filaSincronizacao.getJob(`sincronizar-bm-${bm.id}`)).toBeDefined();
 
-    // RF05: nova sessão do Embedded Signup na mesma BM substitui o token e volta a CONECTADA.
+    // RF05: novo login na mesma BM substitui o token e volta a CONECTADA.
     await prisma.bmMeta.update({
       where: { id: bm.id },
       data: { status: 'EXIGE_REAUTORIZACAO', motivoReautorizacao: 'TOKEN_INVALIDO' },
@@ -680,7 +760,7 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     const segundoToken = tokenDo('codigo-2');
     const reconexao = await conectarPelaApi(admin, 'codigo-2');
     expect(reconexao.status).toBe(201);
-    expect(corpo(reconexao)['reautorizada']).toBe(true);
+    expect(corpo(reconexao)).toMatchObject({ conexoes: [{ reautorizada: true }] });
     const reautorizada = await prisma.bmMeta.findUniqueOrThrow({ where: { id: bm.id } });
     expect(reautorizada).toMatchObject({ status: 'CONECTADA', motivoReautorizacao: null });
     expect(reautorizada.reautorizadaEm).not.toBeNull();
@@ -750,7 +830,8 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
   it('RF07, RF09: a sincronização grava os números da Meta e apaga o ausente', async () => {
     const organizacao = await semearOrganizacao('Loja Exemplo');
     responderConexao(META_WABA);
-    const { bm, waba } = await conectarDireto(organizacao, 'codigo-1', META_BM, META_WABA);
+    const { bm } = await conectarDireto(organizacao, 'codigo-1', META_BM, META_WABA);
+    const waba = await wabaDe(organizacao.organizacaoId, META_WABA);
     const agora = new Date();
     const numeroLocal = (metaNumeroId: string, exibicao: string, qualidade: string) => ({
       id: randomUUID(),
@@ -772,9 +853,14 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     graph.servidor.recebidas.length = 0;
     expect(await processarSincronizacao(bm.id)).toBe('SINCRONIZADA');
 
-    // RNF05: uma chamada por recurso (BM, WABA, números).
+    // RNF05: uma chamada por recurso, mais a assinatura dos webhooks na primeira vez.
     expect(graph.servidor.recebidas.map(chaveGraph).sort()).toEqual(
-      [`GET /${META_BM}`, `GET /${META_WABA}`, `GET /${META_WABA}/phone_numbers`].sort(),
+      [
+        `GET /${META_BM}`,
+        `GET /${META_WABA}`,
+        `GET /${META_WABA}/phone_numbers`,
+        `POST /${META_WABA}/subscribed_apps`,
+      ].sort(),
     );
     const numeros = await prisma.numeroWabaMeta.findMany({
       where: { wabaId: waba.id },
@@ -804,7 +890,46 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     expect(
       (await prisma.bmMeta.findUniqueOrThrow({ where: { id: bm.id } })).ultimaSincronizacaoEm,
     ).not.toBeNull();
-    expect((await wabaDe(organizacao.organizacaoId, META_WABA)).sincronizadaEm).not.toBeNull();
+    const sincronizada = await wabaDe(organizacao.organizacaoId, META_WABA);
+    expect(sincronizada.sincronizadaEm).not.toBeNull();
+    expect(sincronizada.webhooksAssinadosEm).not.toBeNull();
+  });
+
+  it('RF03c, RF05: várias BMs num login; a escolha nova substitui a anterior', async () => {
+    const { admin } = await montarEquipe();
+    const contasDaOrganizacao = async (): Promise<string[]> =>
+      (
+        await prisma.wabaMeta.findMany({
+          where: { organizacaoId: admin.organizacaoId },
+          orderBy: { metaWabaId: 'asc' },
+        })
+      ).map((conta) => conta.metaWabaId);
+    responderConexao(META_WABA);
+    responderConexao(OUTRA_META_WABA);
+
+    marcarNaMeta({ [META_BM]: [META_WABA, OUTRA_META_WABA], [OUTRA_META_BM]: [] }, ['999']);
+    const estado = await iniciarPelaApi(admin);
+    // RF03: o `state` fica só em resumo no Redis, com validade.
+    const [chaveEstado = ''] = await redis.keys('meta-conexao:*');
+    expect(chaveEstado).not.toContain(estado);
+    expect(await redis.ttl(chaveEstado)).toBeGreaterThan(590);
+    const envio = { codigo: 'codigo-1', estado };
+    const primeira = await admin.agente.post('/v1/meta/conexoes').send(envio);
+    expect(primeira.status).toBe(201);
+    expect(corpo(primeira)).toMatchObject({
+      contasIgnoradas: 1,
+      conexoes: [{ bm: { metaBmId: META_BM } }, { bm: { metaBmId: OUTRA_META_BM }, wabas: [] }],
+    });
+    expect(await prisma.bmMeta.count()).toBe(2);
+    expect(await contasDaOrganizacao()).toEqual([META_WABA, OUTRA_META_WABA]);
+
+    // O `state` já foi usado.
+    const repetida = await admin.agente.post('/v1/meta/conexoes').send(envio);
+    expect(corpo(repetida)).toMatchObject({ codigo: 'META_CONEXAO_EXPIRADA' });
+
+    expect((await conectarPelaApi(admin, 'codigo-2')).status).toBe(201);
+    expect(await contasDaOrganizacao()).toEqual([META_WABA]);
+    expect(await prisma.bmMeta.count()).toBe(2);
   });
 
   it('RF13, RF14: desconexão recusada com ativação em andamento; depois apaga tudo', async () => {
@@ -880,8 +1005,22 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     await expect(
       criarPedido(organizacao, { wabaId: waba.id, nomeExibicao: 'Ab' }),
     ).rejects.toMatchObject({ codigo: 'META_NOME_EXIBICAO_INVALIDO' });
-    // Saúde BLOCKED (lida na conexão).
+    // Saúde BLOCKED (lida na conexão) vem com o motivo e não impede; conta restrita impede.
     expect(waba.saude).toBe('BLOCKED');
+    expect(waba.motivosSaude).toEqual([
+      {
+        entidade: 'WABA',
+        codigo: 999001,
+        descricao: 'Motivo fictício.',
+        solucao: 'Solução fictícia.',
+      },
+    ]);
+    const disponiveis = await caso(ListarWabasCasoDeUso).executar({
+      organizacaoId: organizacao.organizacaoId,
+      disponivelParaAtivacao: true,
+    });
+    expect(disponiveis.map((item) => item.id)).toEqual([waba.id]);
+    await prisma.wabaMeta.update({ where: { id: waba.id }, data: { situacaoConta: 'RESTRITA' } });
     await expect(
       criarPedido(organizacao, { wabaId: waba.id, nomeExibicao: 'Atlas Atendimento' }),
     ).rejects.toMatchObject({ codigo: 'META_WABA_INDISPONIVEL' });
@@ -904,7 +1043,7 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
         },
       }),
     ).toBe(1);
-    // RF12: BM exigindo reautorização recusa a ativação (checada antes da saúde).
+    // RF12: BM exigindo reautorização recusa a ativação (checada antes da situação da conta).
     await expect(
       criarPedido(organizacao, { wabaId: waba.id, nomeExibicao: 'Atlas Atendimento' }),
     ).rejects.toMatchObject({ codigo: 'META_BM_EXIGE_REAUTORIZACAO' });
@@ -1015,7 +1154,8 @@ describe('meta (integração com PostgreSQL, Redis e Graph API falsa)', () => {
     // RNF03: toda chamada com token levou o appsecret_proof.
     const token = tokenDo('codigo-1');
     for (const chamada of graph.servidor.recebidas) {
-      if (chamada.caminho.endsWith('/oauth/access_token')) continue;
+      // Estas duas usam as credenciais do app, não o token do cliente.
+      if (/\/(oauth\/access_token|debug_token)$/.test(chamada.caminho)) continue;
       expect(chamada.consulta.get('appsecret_proof')).toBe(provaDo(token));
     }
 

@@ -11,5 +11,10 @@ export interface WabaMetaRepositorio {
   /** Todas as organizações que têm a WABA (webhook, RF28). */
   listarPorMetaId(metaWabaId: string): Promise<WabaMeta[]>;
   salvar(waba: WabaMeta): Promise<void>;
+  /**
+   * Apaga as WABAs da BM fora de `metaWabaIds` (e os números delas), menos as que têm ativação
+   * `EM_ANDAMENTO`.
+   */
+  apagarDaBmExceto(bmId: string, metaWabaIds: readonly string[]): Promise<void>;
   atualizar(id: string, campos: Partial<Omit<WabaMeta, 'id' | 'organizacaoId'>>): Promise<void>;
 }

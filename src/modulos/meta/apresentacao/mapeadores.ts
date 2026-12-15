@@ -27,6 +27,7 @@ export function paraBm(bm: BmVisao): BmResposta {
 export function paraWaba(waba: WabaVisao): WabaResposta {
   return {
     ...waba,
+    motivosSaude: [...waba.motivosSaude],
     ultimoAlertaEm: iso(waba.ultimoAlertaEm),
     sincronizadaEm: iso(waba.sincronizadaEm),
   };
