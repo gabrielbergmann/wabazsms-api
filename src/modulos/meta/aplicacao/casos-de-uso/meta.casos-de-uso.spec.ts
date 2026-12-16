@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
   AGORA,
   AuditoriaMemoria,
@@ -791,12 +791,14 @@ class TentativasFalsas implements TentativaConexaoMetaPorta {
 
 class AgendadorFalso implements AgendadorMetaPorta {
   readonly sincronizacoes: string[] = [];
+  readonly sincronizacoesDeAtivacao: { bmId: string; ativacaoId: string }[] = [];
   readonly avancos: { ativacaoId: string; etapa: string; atrasoMs: number | undefined }[] = [];
   readonly webhooks: { resumo: string; corpo: unknown }[] = [];
   erroWebhook: Error | null = null;
 
-  sincronizarBm(bmId: string): Promise<void> {
-    this.sincronizacoes.push(bmId);
+  sincronizarBm(bmId: string, ativacaoId?: string): Promise<void> {
+    if (ativacaoId === undefined) this.sincronizacoes.push(bmId);
+    else this.sincronizacoesDeAtivacao.push({ bmId, ativacaoId });
     return Promise.resolve();
   }
 
@@ -1017,6 +1019,7 @@ function montar(mudancas: Partial<OpcoesMeta> = {}) {
       transacao,
       geradorId,
       relogio,
+      tempoReal,
       marcar,
     ),
     solicitar: new SolicitarSincronizacaoBmCasoDeUso(opcoes, bms, agendador, relogio),
@@ -1118,6 +1121,11 @@ const SSE_DO_PEDIDO = {
   evento: { tipo: 'pedido.atualizado', dados: { id: PEDIDO_ID } },
 };
 
+const SSE_DA_BM = {
+  organizacaoId: ORG,
+  evento: { tipo: 'meta.bm_sincronizada', dados: { id: BM_ID } },
+};
+
 async function avancar(kit: Kit): Promise<string> {
   return kit.avancar.executar({ ativacaoId: ATIVACAO_ID });
 }
@@ -1191,6 +1199,7 @@ describe('AvancarAtivacaoWabaCasoDeUso', () => {
     });
 
     // O PIN já está cifrado no banco quando o `register` é chamado.
+    expect(kit.agendador.sincronizacoesDeAtivacao).toEqual([]);
     const noRegistro: { pinCifrado: string | null; emExecucao: boolean }[] = [];
     kit.graph.antes.registrarNumero = () => {
       const props = kit.ativacoes.props();
@@ -1216,6 +1225,10 @@ describe('AvancarAtivacaoWabaCasoDeUso', () => {
       { ativacaoId: ATIVACAO_ID, etapa: 'NUMERO_ADICIONADO', atrasoMs: 0 },
       { ativacaoId: ATIVACAO_ID, etapa: 'CODIGO_SOLICITADO', atrasoMs: 0 },
       { ativacaoId: ATIVACAO_ID, etapa: 'CODIGO_CONFIRMADO', atrasoMs: 0 },
+    ]);
+    // O número registrado aparece na WABA sem "Sincronizar" (RF17a).
+    expect(kit.agendador.sincronizacoesDeAtivacao).toEqual([
+      { bmId: BM_ID, ativacaoId: ATIVACAO_ID },
     ]);
     // Adicionar 1, pedir 1, aguardar 0, receber+confirmar 2 (duas transações), registrar 1.
     expect(kit.tempoReal.publicados).toEqual(Array.from({ length: 5 }, () => SSE_DO_PEDIDO));
@@ -2087,6 +2100,32 @@ describe('SincronizarBmCasoDeUso', () => {
       organizacaoId: ORG,
       wabaId: WABA_ID,
       sincronizadoEm: AGORA,
+    });
+  });
+
+  describe('aviso ao app (RF07b)', () => {
+    it('avisa depois de gravar a BM', async () => {
+      const publicar = jest.spyOn(kit.tempoReal, 'publicar').mockImplementation(() => {
+        expect(kit.bms.obter(BM_ID).ultimaSincronizacaoEm).toEqual(AGORA);
+        return Promise.resolve();
+      });
+      await kit.sincronizar.executar({ bmId: BM_ID });
+      expect(publicar.mock.calls).toEqual([[SSE_DA_BM.organizacaoId, SSE_DA_BM.evento]]);
+    });
+
+    it('avisa também no erro de token e na recusa da Meta', async () => {
+      kit.graph.falhaFixa.listarNumeros = falha(null, null);
+      await expect(kit.sincronizar.executar({ bmId: BM_ID })).rejects.toBeInstanceOf(FalhaMeta);
+      expect(kit.tempoReal.publicados).toEqual([SSE_DA_BM]);
+
+      kit.graph.falhaFixa.lerBm = falha(190);
+      expect(await kit.sincronizar.executar({ bmId: BM_ID })).toBe('REAUTORIZACAO');
+      expect(kit.tempoReal.publicados).toEqual([SSE_DA_BM, SSE_DA_BM]);
+    });
+
+    it('BM ignorada não gera aviso', async () => {
+      await kit.sincronizar.executar({ bmId: 'bm-x' });
+      expect(kit.tempoReal.publicados).toEqual([]);
     });
   });
 

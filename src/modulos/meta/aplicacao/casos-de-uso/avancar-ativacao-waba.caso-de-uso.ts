@@ -331,6 +331,8 @@ export class AvancarAtivacaoWabaCasoDeUso {
           recursoId: p.id,
           dados: { pedidoId: p.pedidoId, wabaId: p.wabaId, metaNumeroId: p.metaNumeroId },
         });
+        // RF17a: o número aparece na WABA sem esperar a rotina nem o "Sincronizar".
+        this.transacao.aposConfirmar(() => this.agendador.sincronizarBm(chamada.bmId, p.id));
       }
     }
   }

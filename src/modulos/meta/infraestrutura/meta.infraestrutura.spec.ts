@@ -423,6 +423,14 @@ describe('AgendadorMetaBullmq', () => {
     expect(filas.webhooks.adicionados).toEqual([]);
   });
 
+  it('sincronização depois da ativação: jobId próprio, não absorvido pela da BM', async () => {
+    const { filas, agendador } = montar();
+    await agendador.sincronizarBm(BM_ID, ATIVACAO_ID);
+    expect(
+      filas.sincronizacao.adicionados.map(([, dados, opcoes]) => [dados, opcoes['jobId']]),
+    ).toEqual([[{ bmId: BM_ID }, `sincronizar-bm-${BM_ID}-${ATIVACAO_ID}`]]);
+  });
+
   it('avanço da ativação: jobId por etapa, atraso nunca negativo e sem retenção', async () => {
     const { filas, agendador } = montar();
     await agendador.avancarAtivacao(ATIVACAO_ID, 'NUMERO_ADICIONADO', 5000);

@@ -148,6 +148,8 @@ HTTP falso local.
   organização ainda não tem, o sistema DEVE gravá-la nessa BM e sincronizá-la na mesma execução;
   SE a Meta recusar a permissão, a lista de WABAs ou a leitura dos números da WABA nova, ENTÃO o
   sistema DEVE deixá-la de fora e seguir com as demais, sem pedir reautorização da BM. _(evento)_
+- **RF07b** (HU02) — QUANDO a sincronização de uma BM terminar, com sucesso ou com erro da Meta, o
+  sistema DEVE publicar o evento SSE `meta.bm_sincronizada` com o `id` da BM. _(evento)_
 - **RF08** (HU02) — QUANDO um Admin ou Operador pedir a sincronização de uma BM, o sistema
   DEVE enfileirá-la e responder 202; SE já houver sincronização dessa BM pendente ou a
   última tiver terminado há menos de `META_SINCRONIZACAO_INTERVALO_MINIMO_MS` (padrão
@@ -190,6 +192,9 @@ HTTP falso local.
 - **RF17** (HU03) — QUANDO o código do pedido for recebido, o sistema DEVE confirmar o código
   na Meta (só os dígitos) e, em seguida, registrar o número na Cloud API com o PIN de seis
   dígitos gerado pela plataforma. _(evento)_
+- **RF17a** (HU02, HU03) — QUANDO o número for registrado, o sistema DEVE sincronizar a BM dele sem
+  esperar a rotina nem um pedido do usuário, mesmo que outra sincronização da BM esteja em curso ou
+  tenha acabado de terminar. _(evento)_
 - **RF18** (HU03) — QUANDO o pedido trocar de provedor e receber um número novo antes de o
   código chegar, o sistema DEVE refazer as etapas de adicionar e pedir código com o novo
   número. _(evento)_
@@ -349,7 +354,8 @@ Fila `meta-sincronizacao`. `AgendarSincronizacoes` (Job Scheduler, `every`
 (`inspecionarToken` e `listarWabasDaBm`, RF07a) e, para cada WABA, chama `lerWaba` e
 `listarNumeros`, gravando tudo numa transação por WABA. Erro de token → RF11. Outro
 erro → grava `erroSincronizacao` (mensagem simples) e lança para a retentativa (3
-tentativas, exponencial a partir de 30 s).
+tentativas, exponencial a partir de 30 s). O registro do número (RF17a) enfileira o mesmo job com
+`jobId` `sincronizar-bm-<bmId>-<ativacaoId>`. No fim, publica `meta.bm_sincronizada` (RF07b).
 
 ### Webhook
 
@@ -510,7 +516,7 @@ tabela com `organizacao_id`, ids UUID v7, datas `timestamptz(3)`):
 `removeOnComplete { age: 86400 }` e `removeOnFail { age: 604800 }`.
 
 **Eventos e notificações:** SSE `pedido.atualizado` `{ id: pedidoId }` a cada mudança de
-etapa; notificações (003) `meta.reautorizacao_necessaria` (Admins da organização),
+etapa e `meta.bm_sincronizada` `{ id: bmId }` no fim de cada sincronização; notificações (003) `meta.reautorizacao_necessaria` (Admins da organização),
 `meta.ativacao_concluida` e `meta.ativacao_falhou` (criador do pedido e Admins).
 
 **Auditoria (001):** `meta.bm_conectada`, `meta.bm_reautorizada`,
@@ -794,6 +800,17 @@ Empresas com token de acesso do usuário; `APP_URL` (001) forma a `redirect_uri`
   contas escolhidas, a nova não entra até o Admin conectar de novo e marcá-la. Não confirmado com a
   Meta real. WABA removida da BM na Meta continua sem tratamento.
 
+### ADR-025 — Número registrado sincroniza a BM e avisa o app (atende: RF07b, RF17a)
+- **Contexto:** em produção, o número ativado só apareceu na WABA depois de "Sincronizar". A ativação
+  terminava sem atualizar os números, e a rotina roda a cada 6 h.
+- **Decisão:** depois do commit do registro, enfileirar a sincronização da BM com `jobId` próprio da
+  ativação; no fim de toda sincronização, publicar `meta.bm_sincronizada`.
+- **Motivo:** reaproveita a leitura que já traz status, nome e saúde do número. Com o `jobId` da BM, o
+  pedido seria descartado se outra sincronização estivesse em curso, e ela pode ter lido a WABA antes
+  do registro. Descartado: gravar o número direto na ativação (faltariam os dados da Meta).
+- **Consequências:** uma sincronização a mais por número ativado. Se a Meta demorar a refletir o
+  registro, o status só muda na sincronização seguinte (não medido).
+
 ## Riscos e trade-offs
 
 - `business_management` sem acesso avançado → clientes não conseguem conectar; Gabriel pede no
@@ -841,6 +858,8 @@ Empresas com token de acesso do usuário; `APP_URL` (001) forma a `redirect_uri`
       WABA que ainda não os tem; recusa na assinatura não derruba a BM.
 - [ ] (RF07a) WABA nova e permitida pelo token entra na BM e sai sincronizada; a não permitida, a
       que está em outra BM e a que a Meta não deixa ler ficam como estão, e a BM segue `CONECTADA`.
+- [ ] (RF07b) O fim da sincronização publica `meta.bm_sincronizada`, inclusive com erro da Meta; BM
+      ignorada não publica.
 - [ ] (RF08) Dois pedidos de sincronização seguidos geram um único job.
 - [ ] (RF10) Operador lista BMs; Financeiro recebe 403; BM de outra organização responde 404.
 - [ ] (RF11, RF12) Erro `190` numa chamada marca a BM como `EXIGE_REAUTORIZACAO`, cria
@@ -857,6 +876,8 @@ Empresas com token de acesso do usuário; `APP_URL` (001) forma a `redirect_uri`
       `NUMERO_ADICIONADO`, `CODIGO_SOLICITADO`, `CODIGO_RECEBIDO`, `CODIGO_CONFIRMADO` e
       `REGISTRADO`, com horário em cada etapa, `verify_code` recebe só dígitos e
       `register` recebe um PIN de 6 dígitos igual ao decifrado do banco.
+- [ ] (RF17a) O registro enfileira uma sincronização da BM com `jobId` próprio; as etapas anteriores,
+      não.
 - [ ] (RF18) Novo `pedido.numero_obtido` com outro número em `CODIGO_SOLICITADO` refaz as
       etapas 1 e 2 com o número novo.
 - [ ] (RF19) Erro permanente em `adicionarNumero` deixa a ativação `FALHOU` com mensagem

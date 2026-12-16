@@ -512,6 +512,7 @@ specs; a mensagem do hub segue `{ id, tipo, dados }` da 001):
 | `notificacao.criada` | `{ id, usuarioId }` | 003 (filtrado por usuário) |
 | `carteira.atualizada` | `{ saldoDisponivelCentavos, saldoReservadoCentavos }` | 004 |
 | `pedido.atualizado` | `{ id }` | 006 (e 007 nas etapas de ativação) |
+| `meta.bm_sincronizada` | `{ id }` | 007 (fim da sincronização da BM) |
 
 O app trata todo evento como "recarregue o recurso" (os dados são mínimos de propósito).
 

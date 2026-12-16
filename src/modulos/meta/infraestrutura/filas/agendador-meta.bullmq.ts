@@ -32,13 +32,13 @@ export class AgendadorMetaBullmq implements AgendadorMetaPorta {
     @InjectQueue(FILA_META_WEBHOOKS) private readonly webhooks: FilaMeta,
   ) {}
 
-  async sincronizarBm(bmId: string): Promise<void> {
+  async sincronizarBm(bmId: string, ativacaoId?: string): Promise<void> {
     // Outro erro que não de token: 3 tentativas, exponencial a partir de 30 s (spec 007).
     await this.sincronizacao.add(
       TAREFA_SINCRONIZAR_BM,
       { bmId },
       {
-        jobId: `sincronizar-bm-${bmId}`,
+        jobId: `sincronizar-bm-${bmId}${ativacaoId === undefined ? '' : `-${ativacaoId}`}`,
         attempts: 3,
         backoff: { type: 'exponential', delay: 30_000 },
         ...SEM_RETENCAO,

@@ -6,6 +6,10 @@ import {
   type GerenciadorTransacao,
 } from '../../../../compartilhado/aplicacao/gerenciador-transacao.porta';
 import { RELOGIO, type Relogio } from '../../../../compartilhado/aplicacao/relogio.porta';
+import {
+  PUBLICADOR_TEMPO_REAL,
+  type PublicadorTempoReal,
+} from '../../../../compartilhado/aplicacao/tempo-real.porta';
 import type { BmMeta } from '../../dominio/conta-meta';
 import { FalhaMeta } from '../../dominio/falha-meta';
 import { traduzirFalhaMeta } from '../../dominio/tradutor-erro-meta';
@@ -32,7 +36,7 @@ const ERRO_RECUSA = 'A Meta recusou a consulta desta BM. Tente sincronizar de no
  * mensagem simples e é relançado para a retentativa da fila. A recusa da leitura da BM não
  * impede ler as WABAs e os números: o nome gravado fica e o limite, que é o mesmo da BM, vem
  * da WABA. Inclui antes as WABAs novas da BM (RF07a, ADR-024) e assina os webhooks da WABA que
- * ainda não os tem (ADR-021).
+ * ainda não os tem (ADR-021). Ao terminar, com ou sem erro da Meta, avisa o app (RF07b, ADR-025).
  */
 @Injectable()
 export class SincronizarBmCasoDeUso {
@@ -45,6 +49,7 @@ export class SincronizarBmCasoDeUso {
     @Inject(GERENCIADOR_TRANSACAO) private readonly transacao: GerenciadorTransacao,
     @Inject(GERADOR_ID) private readonly geradorId: GeradorId,
     @Inject(RELOGIO) private readonly relogio: Relogio,
+    @Inject(PUBLICADOR_TEMPO_REAL) private readonly tempoReal: PublicadorTempoReal,
     private readonly marcarReautorizacao: MarcarBmExigeReautorizacaoCasoDeUso,
   ) {}
 
@@ -53,6 +58,7 @@ export class SincronizarBmCasoDeUso {
     if (bm?.status !== 'CONECTADA') return 'IGNORADA';
     try {
       await this.sincronizar(bm);
+      this.avisarApp(bm);
       return 'SINCRONIZADA';
     } catch (erro) {
       if (!(erro instanceof FalhaMeta)) throw erro;
@@ -60,6 +66,7 @@ export class SincronizarBmCasoDeUso {
       if (traduzida.classe === 'REAUTORIZACAO') {
         await this.bms.atualizar(bm.id, { sincronizacaoSolicitadaEm: null });
         await this.marcarReautorizacao.executar({ bmId: bm.id, motivo: traduzida.motivo });
+        this.avisarApp(bm);
         return 'REAUTORIZACAO';
       }
       const agora = this.relogio.agora();
@@ -68,8 +75,19 @@ export class SincronizarBmCasoDeUso {
         sincronizacaoSolicitadaEm: null,
         atualizadoEm: agora,
       });
+      this.avisarApp(bm);
       throw erro;
     }
+  }
+
+  /** Falha ao avisar só vai para o log: não desfaz nem repete a sincronização. */
+  private avisarApp(bm: BmMeta): void {
+    this.transacao.aposConfirmar(() =>
+      this.tempoReal.publicar(bm.organizacaoId, {
+        tipo: 'meta.bm_sincronizada',
+        dados: { id: bm.id },
+      }),
+    );
   }
 
   private async sincronizar(bm: BmMeta): Promise<void> {
